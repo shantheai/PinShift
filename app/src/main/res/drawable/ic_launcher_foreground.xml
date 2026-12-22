@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/pinshift_icon_fg_1797950207264"
+        android:drawable="@drawable/ic_pinshift_fg"
         android:gravity="center" />
 </layer-list>

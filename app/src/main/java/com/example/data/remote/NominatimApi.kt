@@ -2,19 +2,26 @@ package com.example.data.remote
 
 import com.example.data.model.SearchResult
 import com.example.util.GeoMath
+import com.example.util.PinShiftIdentity
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
 import retrofit2.http.Query
+import java.util.LinkedHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 @JsonClass(generateAdapter = true)
 data class NominatimPlaceDto(
@@ -56,10 +63,23 @@ interface NominatimApi {
 }
 
 class GeocodingRepository {
+    private val rateLimitMutex = Mutex()
+    private var lastRequestTimeMs = 0L
+    private var backoffUntilMs = 0L
+    private var consecutiveBlocks = 0
+
+    // Bounded LRU cache keyed by ~110m rounded coordinate grid cell (PERF-02)
+    private val reverseCache = object : LinkedHashMap<String, String>(MAX_CACHE_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
+            return size > MAX_CACHE_ENTRIES
+        }
+    }
+
     private val api: NominatimApi by lazy {
+        // SEC-04 fix: single unified User-Agent across both OSM tiles and Nominatim
         val userAgentInterceptor = Interceptor { chain ->
             val request = chain.request().newBuilder()
-                .header("User-Agent", "PinShiftAndroid/1.0 (https://pinshift.app)")
+                .header("User-Agent", PinShiftIdentity.USER_AGENT)
                 .header("Accept", "application/json")
                 .build()
             chain.proceed(request)
@@ -87,7 +107,6 @@ class GeocodingRepository {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
 
-        // Support direct lat,lng entry without network call
         GeoMath.parseCoordinates(trimmed)?.let { point ->
             return@withContext Result.success(
                 listOf(
@@ -102,8 +121,12 @@ class GeocodingRepository {
             )
         }
 
+        throttleOrBackoff()?.let { return@withContext Result.failure(it) }
+
         runCatching {
-            api.searchPlaces(trimmed).mapNotNull { dto ->
+            val response = api.searchPlaces(trimmed)
+            recordSuccess()
+            response.mapNotNull { dto ->
                 val lat = dto.lat?.toDoubleOrNull() ?: return@mapNotNull null
                 val lon = dto.lon?.toDoubleOrNull() ?: return@mapNotNull null
                 val display = dto.displayName ?: return@mapNotNull null
@@ -119,12 +142,22 @@ class GeocodingRepository {
                     longitude = lon
                 )
             }
+        }.onFailure { err ->
+            handleHttpBlock(err)
         }
     }
 
     suspend fun reverseGeocode(lat: Double, lng: Double): String? = withContext(Dispatchers.IO) {
-        runCatching {
+        val cacheKey = "${(lat * 1000).roundToInt()},${(lng * 1000).roundToInt()}"
+        synchronized(reverseCache) {
+            reverseCache[cacheKey]?.let { return@withContext it }
+        }
+
+        if (throttleOrBackoff() != null) return@withContext null
+
+        val resolved = runCatching {
             val dto = api.reverseGeocode(lat, lng)
+            recordSuccess()
             val addr = dto.address
             val primary = dto.name?.takeIf { it.isNotBlank() }
                 ?: addr?.road?.takeIf { it.isNotBlank() }
@@ -143,6 +176,43 @@ class GeocodingRepository {
                         ?.joinToString(",")
                         ?.trim()
                 }
+        }.onFailure { err ->
+            handleHttpBlock(err)
         }.getOrNull()
+
+        if (!resolved.isNullOrBlank()) {
+            synchronized(reverseCache) { reverseCache[cacheKey] = resolved }
+        }
+        resolved
+    }
+
+    private suspend fun throttleOrBackoff(): Exception? = rateLimitMutex.withLock {
+        val now = System.currentTimeMillis()
+        if (now < backoffUntilMs) {
+            return IllegalStateException("Geocoding temporarily rate-limited.")
+        }
+        val elapsed = now - lastRequestTimeMs
+        if (elapsed < MIN_REQUEST_INTERVAL_MS) {
+            delay(MIN_REQUEST_INTERVAL_MS - elapsed)
+        }
+        lastRequestTimeMs = System.currentTimeMillis()
+        null
+    }
+
+    private suspend fun recordSuccess() = rateLimitMutex.withLock {
+        consecutiveBlocks = 0
+    }
+
+    private suspend fun handleHttpBlock(err: Throwable) = rateLimitMutex.withLock {
+        if (err is HttpException && (err.code() == 429 || err.code() == 403)) {
+            consecutiveBlocks = (consecutiveBlocks + 1).coerceAtMost(4)
+            val waitMs = 5_000L * (1 shl (consecutiveBlocks - 1))
+            backoffUntilMs = System.currentTimeMillis() + waitMs
+        }
+    }
+
+    companion object {
+        private const val MIN_REQUEST_INTERVAL_MS = 1_100L
+        private const val MAX_CACHE_ENTRIES = 64
     }
 }

@@ -59,6 +59,7 @@ class LocationRepository(private val dao: PinShiftDao) {
                 startedAt = System.currentTimeMillis()
             )
         )
+        dao.pruneHistory(com.example.util.SimulationLimits.MAX_HISTORY_ENTRIES)
     }
 
     suspend fun deleteHistory(id: Long) {

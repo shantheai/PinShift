@@ -5,6 +5,7 @@ import com.example.data.local.PinShiftDatabase
 import com.example.data.local.PreferencesStore
 import com.example.data.remote.GeocodingRepository
 import com.example.data.repository.LocationRepository
+import com.example.util.PinShiftIdentity
 import org.osmdroid.config.Configuration
 import java.io.File
 
@@ -34,7 +35,7 @@ class PinShiftApp : Application() {
 
     private fun configureOsmdroid() {
         val config = Configuration.getInstance()
-        config.userAgentValue = "PinShiftAndroid/1.0 (${packageName})"
+        config.userAgentValue = PinShiftIdentity.USER_AGENT
         val osmdroidBase = File(cacheDir, "osmdroid").apply { mkdirs() }
         val tileCache = File(osmdroidBase, "tiles").apply { mkdirs() }
         config.osmdroidBasePath = osmdroidBase

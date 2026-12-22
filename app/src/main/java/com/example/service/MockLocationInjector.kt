@@ -21,7 +21,7 @@ sealed class InjectionResult {
     data class Error(val message: String, val isSecurityError: Boolean = false) : InjectionResult()
 }
 
-class MockLocationInjector(private val context: Context) {
+class MockLocationInjector(context: Context) {
 
     private val locationManager =
         context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
@@ -29,7 +29,10 @@ class MockLocationInjector(private val context: Context) {
         LocationServices.getFusedLocationProviderClient(context)
 
     private val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+    private val providerLock = Any()
     private val registeredProviders = mutableSetOf<String>()
+
+    @Volatile
     private var fusedMockActive = false
 
     @SuppressLint("MissingPermission")
@@ -60,19 +63,21 @@ class MockLocationInjector(private val context: Context) {
                     @Suppress("DEPRECATION")
                     locationManager.addTestProvider(
                         provider,
-                        false, // requiresNetwork
-                        false, // requiresSatellite
-                        false, // requiresCell
-                        false, // hasMonetaryCost
-                        true,  // supportsAltitude
-                        true,  // supportsSpeed
-                        true,  // supportsBearing
+                        false,
+                        false,
+                        false,
+                        false,
+                        true,
+                        true,
+                        true,
                         Criteria.POWER_LOW,
                         Criteria.ACCURACY_FINE
                     )
                 }
                 locationManager.setTestProviderEnabled(provider, true)
-                registeredProviders.add(provider)
+                synchronized(providerLock) {
+                    registeredProviders.add(provider)
+                }
                 anyLocationManagerSuccess = true
             } catch (se: SecurityException) {
                 Log.w(TAG, "Mock permission missing for $provider", se)
@@ -119,7 +124,8 @@ class MockLocationInjector(private val context: Context) {
         var pushedAny = false
         var securityError: String? = null
 
-        for (provider in registeredProviders.toList()) {
+        val snapshot = synchronized(providerLock) { registeredProviders.toList() }
+        for (provider in snapshot) {
             try {
                 val loc = buildLocation(
                     provider = provider,
@@ -174,7 +180,12 @@ class MockLocationInjector(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     fun shutdown() {
-        for (provider in registeredProviders.toList()) {
+        val toRemove = synchronized(providerLock) {
+            val copy = registeredProviders.toList()
+            registeredProviders.clear()
+            copy
+        }
+        for (provider in toRemove) {
             try {
                 locationManager.setTestProviderEnabled(provider, false)
             } catch (_: Exception) {
@@ -184,14 +195,13 @@ class MockLocationInjector(private val context: Context) {
             } catch (_: Exception) {
             }
         }
-        registeredProviders.clear()
 
         if (fusedMockActive) {
+            fusedMockActive = false
             try {
                 fusedClient.setMockMode(false)
             } catch (_: Exception) {
             }
-            fusedMockActive = false
         }
     }
 
@@ -224,6 +234,10 @@ class MockLocationInjector(private val context: Context) {
     }
 
     private suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation {
+            // GMS Task cannot be aborted directly; guard callbacks via isActive so cancelled
+            // callers unwind cleanly without resuming or retaining references.
+        }
         addOnSuccessListener { result ->
             if (cont.isActive) cont.resume(result)
         }

@@ -6,12 +6,14 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.MapTileStyle
 import com.example.data.model.SimulationSettings
+import com.example.util.SimulationLimits
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -31,51 +33,34 @@ class PreferencesStore(private val context: Context) {
         val ENABLE_DRIFT = booleanPreferencesKey("enable_drift")
         val DRIFT_RADIUS_METERS = floatPreferencesKey("drift_radius_meters")
         val DEFAULT_SPEED_KMH = floatPreferencesKey("default_speed_kmh")
+        val ENABLE_REVERSE_GEOCODING = booleanPreferencesKey("enable_reverse_geocoding")
         val LAST_LAT = doublePreferencesKey("last_lat")
         val LAST_LNG = doublePreferencesKey("last_lng")
     }
 
     val settingsFlow: Flow<SimulationSettings> = context.pinShiftDataStore.data
         .catch { e ->
-            if (e is IOException) emit(androidx.datastore.preferences.core.emptyPreferences())
+            if (e is IOException) emit(emptyPreferences())
             else throw e
         }
-        .map { prefs ->
-            val styleName = prefs[Keys.MAP_STYLE] ?: MapTileStyle.DARK.name
-            val style = runCatching { MapTileStyle.valueOf(styleName) }.getOrDefault(MapTileStyle.DARK)
-            SimulationSettings(
-                mapStyle = style,
-                updateIntervalMs = (prefs[Keys.UPDATE_INTERVAL_MS] ?: 1000L).coerceIn(500L, 2500L),
-                accuracyMeters = (prefs[Keys.ACCURACY_METERS] ?: 4.5f).coerceIn(1f, 30f),
-                altitudeMeters = prefs[Keys.ALTITUDE_METERS] ?: 15.0,
-                enableDrift = prefs[Keys.ENABLE_DRIFT] ?: true,
-                driftRadiusMeters = (prefs[Keys.DRIFT_RADIUS_METERS] ?: 2.5f).coerceIn(0.5f, 15f),
-                defaultSpeedKmh = (prefs[Keys.DEFAULT_SPEED_KMH] ?: 12f).coerceIn(2f, 120f)
-            )
-        }
+        .map { prefs -> readSettings(prefs) }
 
     suspend fun updateSettings(transform: (SimulationSettings) -> SimulationSettings) {
         context.pinShiftDataStore.edit { prefs ->
-            val currentStyle = prefs[Keys.MAP_STYLE]
-                ?.let { runCatching { MapTileStyle.valueOf(it) }.getOrNull() }
-                ?: MapTileStyle.DARK
-            val current = SimulationSettings(
-                mapStyle = currentStyle,
-                updateIntervalMs = prefs[Keys.UPDATE_INTERVAL_MS] ?: 1000L,
-                accuracyMeters = prefs[Keys.ACCURACY_METERS] ?: 4.5f,
-                altitudeMeters = prefs[Keys.ALTITUDE_METERS] ?: 15.0,
-                enableDrift = prefs[Keys.ENABLE_DRIFT] ?: true,
-                driftRadiusMeters = prefs[Keys.DRIFT_RADIUS_METERS] ?: 2.5f,
-                defaultSpeedKmh = prefs[Keys.DEFAULT_SPEED_KMH] ?: 12f
-            )
-            val next = transform(current)
+            val next = transform(readSettings(prefs))
             prefs[Keys.MAP_STYLE] = next.mapStyle.name
             prefs[Keys.UPDATE_INTERVAL_MS] = next.updateIntervalMs
+                .coerceIn(SimulationLimits.MIN_INTERVAL_MS, SimulationLimits.MAX_INTERVAL_MS)
             prefs[Keys.ACCURACY_METERS] = next.accuracyMeters
+                .coerceIn(SimulationLimits.MIN_ACCURACY_METERS, SimulationLimits.MAX_ACCURACY_METERS)
             prefs[Keys.ALTITUDE_METERS] = next.altitudeMeters
+                .coerceIn(0.0, SimulationLimits.MAX_ALTITUDE_METERS.toDouble())
             prefs[Keys.ENABLE_DRIFT] = next.enableDrift
             prefs[Keys.DRIFT_RADIUS_METERS] = next.driftRadiusMeters
+                .coerceIn(SimulationLimits.MIN_DRIFT_METERS, SimulationLimits.MAX_DRIFT_METERS)
             prefs[Keys.DEFAULT_SPEED_KMH] = next.defaultSpeedKmh
+                .coerceIn(SimulationLimits.MIN_SPEED_KMH, SimulationLimits.MAX_SPEED_KMH)
+            prefs[Keys.ENABLE_REVERSE_GEOCODING] = next.enableReverseGeocoding
         }
     }
 
@@ -88,7 +73,7 @@ class PreferencesStore(private val context: Context) {
 
     val lastCoordinateFlow: Flow<Pair<Double, Double>> = context.pinShiftDataStore.data
         .catch { e ->
-            if (e is IOException) emit(androidx.datastore.preferences.core.emptyPreferences())
+            if (e is IOException) emit(emptyPreferences())
             else throw e
         }
         .map { prefs ->
@@ -96,4 +81,24 @@ class PreferencesStore(private val context: Context) {
             val lng = prefs[Keys.LAST_LNG] ?: -73.9855
             lat to lng
         }
+
+    private fun readSettings(prefs: Preferences): SimulationSettings {
+        val styleName = prefs[Keys.MAP_STYLE] ?: MapTileStyle.DARK.name
+        val style = runCatching { MapTileStyle.valueOf(styleName) }.getOrDefault(MapTileStyle.DARK)
+        return SimulationSettings(
+            mapStyle = style,
+            updateIntervalMs = (prefs[Keys.UPDATE_INTERVAL_MS] ?: 1000L)
+                .coerceIn(SimulationLimits.MIN_INTERVAL_MS, SimulationLimits.MAX_INTERVAL_MS),
+            accuracyMeters = (prefs[Keys.ACCURACY_METERS] ?: 4.5f)
+                .coerceIn(SimulationLimits.MIN_ACCURACY_METERS, SimulationLimits.MAX_ACCURACY_METERS),
+            altitudeMeters = (prefs[Keys.ALTITUDE_METERS] ?: 15.0)
+                .coerceIn(0.0, SimulationLimits.MAX_ALTITUDE_METERS.toDouble()),
+            enableDrift = prefs[Keys.ENABLE_DRIFT] ?: true,
+            driftRadiusMeters = (prefs[Keys.DRIFT_RADIUS_METERS] ?: 2.5f)
+                .coerceIn(SimulationLimits.MIN_DRIFT_METERS, SimulationLimits.MAX_DRIFT_METERS),
+            defaultSpeedKmh = (prefs[Keys.DEFAULT_SPEED_KMH] ?: 12f)
+                .coerceIn(SimulationLimits.MIN_SPEED_KMH, SimulationLimits.MAX_SPEED_KMH),
+            enableReverseGeocoding = prefs[Keys.ENABLE_REVERSE_GEOCODING] ?: true
+        )
+    }
 }

@@ -20,6 +20,8 @@ import com.example.data.model.SessionStatus
 import com.example.data.model.SimulationMode
 import com.example.data.model.SimulationSettings
 import com.example.util.GeoMath
+import com.example.util.PinShiftIdentity
+import com.example.util.SimulationLimits
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,6 +31,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.random.Random
 
 class MockLocationService : Service() {
@@ -36,10 +40,21 @@ class MockLocationService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var injector: MockLocationInjector
     private var tickerJob: Job? = null
-    private var isPaused = false
+
+    // BUG-02 fix: AtomicBoolean guarantees thread visibility across main and worker dispatchers
+    private val isPaused = AtomicBoolean(false)
+
+    @Volatile
     private var sessionStartElapsedMs = 0L
+
+    @Volatile
     private var lastNotificationUpdateMs = 0L
+
+    @Volatile
     private var currentSettings = SimulationSettings()
+
+    @Volatile
+    private var altitudeOverrideMeters: Double? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -58,14 +73,24 @@ class MockLocationService : Service() {
                 val lat = intent.getDoubleExtra(EXTRA_LAT, 40.7580)
                 val lng = intent.getDoubleExtra(EXTRA_LNG, -73.9855)
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: GeoMath.formatCoord(lat, lng, 4)
+                val preserve = intent.getBooleanExtra(EXTRA_PRESERVE_SESSION, false)
+                altitudeOverrideMeters = if (intent.hasExtra(EXTRA_ALTITUDE)) {
+                    intent.getDoubleExtra(EXTRA_ALTITUDE, currentSettings.altitudeMeters)
+                } else null
+
+                if (!preserve) isPaused.set(false)
+                val pausedNow = isPaused.get()
                 startForegroundSafe(
                     buildNotification(
-                        title = getString(R.string.notif_title_active, "Static"),
+                        title = getString(
+                            if (pausedNow) R.string.notif_title_paused else R.string.notif_title_active,
+                            getString(R.string.mode_static)
+                        ),
                         content = "$label • ${GeoMath.formatCoord(lat, lng, 4)}",
-                        paused = false
+                        paused = pausedNow
                     )
                 )
-                beginStaticSimulation(lat, lng, label)
+                beginStaticSimulation(lat, lng, label, preserve)
             }
 
             ACTION_START_JOYSTICK -> {
@@ -73,46 +98,66 @@ class MockLocationService : Service() {
                 val lng = intent.getDoubleExtra(EXTRA_LNG, -73.9855)
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: GeoMath.formatCoord(lat, lng, 4)
                 val speedKmh = intent.getFloatExtra(EXTRA_SPEED_KMH, MockSessionController.configuredSpeedKmh)
+                val preserve = intent.getBooleanExtra(EXTRA_PRESERVE_SESSION, false)
+                altitudeOverrideMeters = null
+
+                if (!preserve) isPaused.set(false)
+                val pausedNow = isPaused.get()
                 startForegroundSafe(
                     buildNotification(
-                        title = getString(R.string.notif_title_active, "Joystick"),
+                        title = getString(
+                            if (pausedNow) R.string.notif_title_paused else R.string.notif_title_active,
+                            getString(R.string.mode_joystick)
+                        ),
                         content = "$label • ${GeoMath.formatCoord(lat, lng, 4)}",
-                        paused = false
+                        paused = pausedNow
                     )
                 )
-                beginJoystickSimulation(lat, lng, label, speedKmh)
+                beginJoystickSimulation(lat, lng, label, speedKmh, preserve)
             }
 
             ACTION_START_ROUTE -> {
                 val routeId = intent.getLongExtra(EXTRA_ROUTE_ID, -1L).takeIf { it > 0L }
                 val routeName = intent.getStringExtra(EXTRA_ROUTE_NAME) ?: "Custom Route"
-                val lats = intent.getDoubleArrayExtra(EXTRA_ROUTE_LATS) ?: DoubleArray(0)
-                val lngs = intent.getDoubleArrayExtra(EXTRA_ROUTE_LNGS) ?: DoubleArray(0)
                 val speedKmh = intent.getFloatExtra(EXTRA_SPEED_KMH, MockSessionController.configuredSpeedKmh)
                 val loopMode = intent.getStringExtra(EXTRA_LOOP_MODE)
                     ?.let { runCatching { LoopMode.valueOf(it) }.getOrNull() }
                     ?: LoopMode.LOOP
-                val points = lats.indices.mapNotNull { i ->
-                    if (i < lngs.size) LatLngPoint(lats[i], lngs[i]) else null
-                }
+                val preserve = intent.getBooleanExtra(EXTRA_PRESERVE_SESSION, false)
+                val points = MockSessionController.pendingRouteWaypoints
+                altitudeOverrideMeters = null
+
                 if (points.size < 2) {
-                    stopSelf()
+                    // BUG-06 fix: surface explicit error state instead of exiting silently
+                    failSession("Route requires at least 2 waypoints to start.")
                     return START_NOT_STICKY
                 }
+
+                if (!preserve) isPaused.set(false)
+                val pausedNow = isPaused.get()
                 startForegroundSafe(
                     buildNotification(
-                        title = getString(R.string.notif_title_active, "Route"),
+                        title = getString(
+                            if (pausedNow) R.string.notif_title_paused else R.string.notif_title_active,
+                            getString(R.string.mode_route)
+                        ),
                         content = "$routeName • ${points.size} stops",
-                        paused = false
+                        paused = pausedNow
                     )
                 )
-                beginRouteSimulation(routeId, routeName, points, speedKmh, loopMode)
+                beginRouteSimulation(routeId, routeName, points, speedKmh, loopMode, preserve)
             }
 
             ACTION_PAUSE_RESUME -> {
-                isPaused = !isPaused
+                // BUG-03 fix: only toggle ACTIVE <-> PAUSED when a simulation is actually running
+                val currentStatus = MockSessionController.sessionState.value.status
+                if (currentStatus != SessionStatus.ACTIVE && currentStatus != SessionStatus.PAUSED) {
+                    return START_NOT_STICKY
+                }
+                val nowPaused = !isPaused.get()
+                isPaused.set(nowPaused)
                 MockSessionController.updateState {
-                    it.copy(status = if (isPaused) SessionStatus.PAUSED else SessionStatus.ACTIVE)
+                    it.copy(status = if (nowPaused) SessionStatus.PAUSED else SessionStatus.ACTIVE)
                 }
                 updateNotificationNow()
             }
@@ -124,10 +169,17 @@ class MockLocationService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun beginStaticSimulation(lat: Double, lng: Double, label: String) {
+    private fun beginStaticSimulation(
+        lat: Double,
+        lng: Double,
+        label: String,
+        preserveSession: Boolean
+    ) {
         tickerJob?.cancel()
-        isPaused = false
-        sessionStartElapsedMs = SystemClock.elapsedRealtime()
+        if (!preserveSession || sessionStartElapsedMs == 0L) {
+            isPaused.set(false)
+            sessionStartElapsedMs = SystemClock.elapsedRealtime()
+        }
         tickerJob = serviceScope.launch {
             currentSettings = (application as PinShiftApp).preferencesStore.settingsFlow.first()
             val initResult = injector.initialize()
@@ -136,25 +188,29 @@ class MockLocationService : Service() {
                 return@launch
             }
 
+            val alt = altitudeOverrideMeters ?: currentSettings.altitudeMeters
+            val initialStatus = if (isPaused.get()) SessionStatus.PAUSED else SessionStatus.ACTIVE
             MockSessionController.updateState {
                 it.copy(
-                    status = SessionStatus.ACTIVE,
+                    status = initialStatus,
                     mode = SimulationMode.STATIC,
                     currentLat = lat,
                     currentLng = lng,
-                    anchorLat = lat,
-                    anchorLng = lng,
                     label = label,
                     speedKmh = 0f,
                     accuracyMeters = currentSettings.accuracyMeters,
-                    elapsedSeconds = 0L,
+                    altitudeMeters = alt,
+                    elapsedSeconds = (SystemClock.elapsedRealtime() - sessionStartElapsedMs) / 1000L,
                     errorMessage = null
                 )
             }
+            updateNotificationNow()
 
             while (isActive) {
-                val intervalMs = currentSettings.updateIntervalMs.coerceIn(500L, 2500L)
-                val driftPoint = if (!isPaused && currentSettings.enableDrift) {
+                val intervalMs = currentSettings.updateIntervalMs
+                    .coerceIn(SimulationLimits.MIN_INTERVAL_MS, SimulationLimits.MAX_INTERVAL_MS)
+                val pausedNow = isPaused.get()
+                val driftPoint = if (!pausedNow && currentSettings.enableDrift) {
                     val dist = Random.nextDouble(0.0, currentSettings.driftRadiusMeters.toDouble())
                     val bearing = Random.nextDouble(0.0, 360.0)
                     GeoMath.offsetPoint(lat, lng, dist, bearing)
@@ -166,7 +222,7 @@ class MockLocationService : Service() {
                 val res = injector.pushLocation(
                     latitude = driftPoint.latitude,
                     longitude = driftPoint.longitude,
-                    altitudeMeters = currentSettings.altitudeMeters,
+                    altitudeMeters = alt,
                     accuracyMeters = accuracy,
                     bearingDeg = 0f,
                     speedMetersPerSec = 0f
@@ -182,6 +238,7 @@ class MockLocationService : Service() {
                         currentLat = driftPoint.latitude,
                         currentLng = driftPoint.longitude,
                         accuracyMeters = accuracy,
+                        altitudeMeters = alt,
                         speedKmh = 0f,
                         elapsedSeconds = elapsed
                     )
@@ -196,12 +253,16 @@ class MockLocationService : Service() {
         startLat: Double,
         startLng: Double,
         label: String,
-        speedKmh: Float
+        speedKmh: Float,
+        preserveSession: Boolean
     ) {
         tickerJob?.cancel()
-        isPaused = false
         MockSessionController.configuredSpeedKmh = speedKmh
-        sessionStartElapsedMs = SystemClock.elapsedRealtime()
+            .coerceIn(SimulationLimits.MIN_SPEED_KMH, SimulationLimits.MAX_SPEED_KMH)
+        if (!preserveSession || sessionStartElapsedMs == 0L) {
+            isPaused.set(false)
+            sessionStartElapsedMs = SystemClock.elapsedRealtime()
+        }
 
         tickerJob = serviceScope.launch {
             currentSettings = (application as PinShiftApp).preferencesStore.settingsFlow.first()
@@ -214,32 +275,34 @@ class MockLocationService : Service() {
             var lat = startLat
             var lng = startLng
             var lastTickMs = SystemClock.elapsedRealtime()
+            val initialStatus = if (isPaused.get()) SessionStatus.PAUSED else SessionStatus.ACTIVE
 
             MockSessionController.updateState {
                 it.copy(
-                    status = SessionStatus.ACTIVE,
+                    status = initialStatus,
                     mode = SimulationMode.JOYSTICK,
                     currentLat = lat,
                     currentLng = lng,
-                    anchorLat = lat,
-                    anchorLng = lng,
                     label = label,
-                    speedKmh = speedKmh,
+                    speedKmh = 0f,
                     accuracyMeters = currentSettings.accuracyMeters,
-                    elapsedSeconds = 0L,
+                    altitudeMeters = currentSettings.altitudeMeters,
+                    elapsedSeconds = (SystemClock.elapsedRealtime() - sessionStartElapsedMs) / 1000L,
                     errorMessage = null
                 )
             }
+            updateNotificationNow()
 
             while (isActive) {
                 val nowTick = SystemClock.elapsedRealtime()
-                val dtSec = ((nowTick - lastTickMs) / 1000.0).coerceIn(0.1, 2.0)
+                val dtSec = ((nowTick - lastTickMs) / 1000.0).coerceIn(0.1, 2.5)
                 lastTickMs = nowTick
 
-                val intensity = MockSessionController.joystickIntensity
-                val heading = MockSessionController.joystickHeadingDeg
-                val activeSpeedKmh = if (!isPaused && intensity > 0.05f) {
-                    MockSessionController.configuredSpeedKmh * intensity
+                val vector = MockSessionController.joystickVector
+                val pausedNow = isPaused.get()
+                val isMoving = !pausedNow && vector.intensity > 0.05f
+                val activeSpeedKmh = if (isMoving) {
+                    MockSessionController.configuredSpeedKmh * vector.intensity
                 } else {
                     0f
                 }
@@ -247,12 +310,12 @@ class MockLocationService : Service() {
                 if (activeSpeedKmh > 0.1f) {
                     val speedMps = activeSpeedKmh / 3.6
                     val stepMeters = speedMps * dtSec
-                    val next = GeoMath.offsetPoint(lat, lng, stepMeters, heading.toDouble())
+                    val next = GeoMath.offsetPoint(lat, lng, stepMeters, vector.headingDeg.toDouble())
                     lat = next.latitude
                     lng = next.longitude
                 }
 
-                val displayPoint = if (activeSpeedKmh < 0.1f && !isPaused && currentSettings.enableDrift) {
+                val displayPoint = if (!isMoving && !pausedNow && currentSettings.enableDrift) {
                     GeoMath.offsetPoint(
                         lat,
                         lng,
@@ -269,7 +332,7 @@ class MockLocationService : Service() {
                     longitude = displayPoint.longitude,
                     altitudeMeters = currentSettings.altitudeMeters,
                     accuracyMeters = accuracy,
-                    bearingDeg = heading,
+                    bearingDeg = vector.headingDeg,
                     speedMetersPerSec = (activeSpeedKmh / 3.6f)
                 )
                 if (res is InjectionResult.Error && res.isSecurityError) {
@@ -282,15 +345,17 @@ class MockLocationService : Service() {
                     it.copy(
                         currentLat = displayPoint.latitude,
                         currentLng = displayPoint.longitude,
-                        bearing = heading,
+                        bearing = vector.headingDeg,
                         speedKmh = activeSpeedKmh,
                         accuracyMeters = accuracy,
+                        altitudeMeters = currentSettings.altitudeMeters,
                         elapsedSeconds = elapsed
                     )
                 }
                 maybeRefreshNotification()
-                // Responsive 450ms joystick update tick
-                delay(450L)
+                // PERF-05 fix: relax cadence when paused or idle with no drift
+                val nextDelayMs = if (isMoving) 450L else if (pausedNow || !currentSettings.enableDrift) 1200L else 900L
+                delay(nextDelayMs)
             }
         }
     }
@@ -300,28 +365,20 @@ class MockLocationService : Service() {
         routeName: String,
         points: List<LatLngPoint>,
         speedKmh: Float,
-        initialLoopMode: LoopMode
+        initialLoopMode: LoopMode,
+        preserveSession: Boolean
     ) {
         tickerJob?.cancel()
-        isPaused = false
         MockSessionController.configuredSpeedKmh = speedKmh
+            .coerceIn(SimulationLimits.MIN_SPEED_KMH, SimulationLimits.MAX_SPEED_KMH)
         MockSessionController.activeLoopMode = initialLoopMode
         MockSessionController.pendingJumpWaypointIndex = null
-        sessionStartElapsedMs = SystemClock.elapsedRealtime()
+        if (!preserveSession || sessionStartElapsedMs == 0L) {
+            isPaused.set(false)
+            sessionStartElapsedMs = SystemClock.elapsedRealtime()
+        }
 
-        val segmentDistances = DoubleArray(points.lastIndex) { i ->
-            GeoMath.haversineMeters(
-                points[i].latitude,
-                points[i].longitude,
-                points[i + 1].latitude,
-                points[i + 1].longitude
-            ).coerceAtLeast(0.5)
-        }
-        val cumulative = DoubleArray(points.size)
-        for (i in 1 until points.size) {
-            cumulative[i] = cumulative[i - 1] + segmentDistances[i - 1]
-        }
-        val totalDistance = cumulative.last().coerceAtLeast(1.0)
+        val walker = RouteWalker(points)
 
         tickerJob = serviceScope.launch {
             currentSettings = (application as PinShiftApp).preferencesStore.settingsFlow.first()
@@ -331,20 +388,15 @@ class MockLocationService : Service() {
                 return@launch
             }
 
-            var currentIdx = 0
-            var segmentOffsetMeters = 0.0
-            var direction = 1 // 1 = forward, -1 = reverse (for PING_PONG)
             var lastTickMs = SystemClock.elapsedRealtime()
-            var finishedOneWay = false
+            val initialStatus = if (isPaused.get()) SessionStatus.PAUSED else SessionStatus.ACTIVE
 
             MockSessionController.updateState {
                 it.copy(
-                    status = SessionStatus.ACTIVE,
+                    status = initialStatus,
                     mode = SimulationMode.ROUTE,
                     currentLat = points.first().latitude,
                     currentLng = points.first().longitude,
-                    anchorLat = points.first().latitude,
-                    anchorLng = points.first().longitude,
                     label = routeName,
                     activeRouteId = routeId,
                     activeRouteName = routeName,
@@ -352,125 +404,57 @@ class MockLocationService : Service() {
                     routeIndex = 0,
                     routeProgress = 0f,
                     routeDistanceCoveredMeters = 0.0,
-                    routeTotalDistanceMeters = totalDistance,
+                    routeTotalDistanceMeters = walker.totalDistanceMeters,
                     loopMode = initialLoopMode,
                     speedKmh = speedKmh,
-                    elapsedSeconds = 0L,
+                    altitudeMeters = currentSettings.altitudeMeters,
+                    elapsedSeconds = (SystemClock.elapsedRealtime() - sessionStartElapsedMs) / 1000L,
                     errorMessage = null
                 )
             }
+            updateNotificationNow()
 
             while (isActive) {
                 val nowTick = SystemClock.elapsedRealtime()
-                val dtSec = ((nowTick - lastTickMs) / 1000.0).coerceIn(0.1, 2.0)
+                val dtSec = ((nowTick - lastTickMs) / 1000.0).coerceIn(0.1, 3.0)
                 lastTickMs = nowTick
 
-                // Check jump-to-waypoint requests from UI
                 MockSessionController.pendingJumpWaypointIndex?.let { jumpIdx ->
                     MockSessionController.pendingJumpWaypointIndex = null
-                    currentIdx = jumpIdx.coerceIn(0, points.lastIndex)
-                    segmentOffsetMeters = 0.0
-                    finishedOneWay = false
+                    walker.jumpTo(jumpIdx)
                 }
 
                 val loopMode = MockSessionController.activeLoopMode
-                val targetSpeedKmh = if (!isPaused && !finishedOneWay) {
+                val pausedNow = isPaused.get()
+                val targetSpeedKmh = if (!pausedNow && !walker.finishedOneWay) {
                     MockSessionController.configuredSpeedKmh
                 } else {
                     0f
                 }
 
-                var bearing = 0f
-                var currentPoint = points[currentIdx]
+                val stepMeters = if (targetSpeedKmh > 0.1f) (targetSpeedKmh / 3.6) * dtSec else 0.0
+                val result = walker.step(stepMeters, loopMode)
 
-                if (targetSpeedKmh > 0.1f && points.size >= 2) {
-                    var remainingStep = (targetSpeedKmh / 3.6) * dtSec
-                    while (remainingStep > 0.0 && !finishedOneWay) {
-                        val nextIdx = currentIdx + direction
-                        if (nextIdx !in points.indices) {
-                            when (loopMode) {
-                                LoopMode.ONE_WAY -> {
-                                    finishedOneWay = true
-                                    remainingStep = 0.0
-                                }
-                                LoopMode.LOOP -> {
-                                    currentIdx = 0
-                                    segmentOffsetMeters = 0.0
-                                }
-                                LoopMode.PING_PONG -> {
-                                    direction = -direction
-                                    segmentOffsetMeters = 0.0
-                                }
-                            }
-                            continue
-                        }
-
-                        val segLen = if (direction == 1) {
-                            segmentDistances[currentIdx]
-                        } else {
-                            segmentDistances[nextIdx]
-                        }
-                        val leftInSeg = (segLen - segmentOffsetMeters).coerceAtLeast(0.0)
-                        if (remainingStep < leftInSeg) {
-                            segmentOffsetMeters += remainingStep
-                            remainingStep = 0.0
-                        } else {
-                            remainingStep -= leftInSeg
-                            currentIdx = nextIdx
-                            segmentOffsetMeters = 0.0
-                        }
-                    }
-                }
-
-                val segTargetIdx = (currentIdx + direction).coerceIn(0, points.lastIndex)
-                if (segTargetIdx != currentIdx) {
-                    val segLen = if (direction == 1) {
-                        segmentDistances[currentIdx]
-                    } else {
-                        segmentDistances[segTargetIdx]
-                    }
-                    val fraction = (segmentOffsetMeters / segLen).coerceIn(0.0, 1.0)
-                    currentPoint = GeoMath.interpolatePoint(
-                        points[currentIdx],
-                        points[segTargetIdx],
-                        fraction
-                    )
-                    bearing = GeoMath.bearingDegrees(
-                        points[currentIdx].latitude,
-                        points[currentIdx].longitude,
-                        points[segTargetIdx].latitude,
-                        points[segTargetIdx].longitude
-                    )
-                } else {
-                    currentPoint = points[currentIdx]
-                }
-
-                val drifted = if (currentSettings.enableDrift && !isPaused) {
+                val drifted = if (currentSettings.enableDrift && !pausedNow) {
                     GeoMath.offsetPoint(
-                        currentPoint.latitude,
-                        currentPoint.longitude,
+                        result.position.latitude,
+                        result.position.longitude,
                         Random.nextDouble(0.0, currentSettings.driftRadiusMeters.toDouble() * 0.4),
                         Random.nextDouble(0.0, 360.0)
                     )
                 } else {
-                    currentPoint
+                    result.position
                 }
 
-                val covered = if (direction == 1) {
-                    (cumulative[currentIdx] + segmentOffsetMeters).coerceIn(0.0, totalDistance)
-                } else {
-                    (cumulative[currentIdx] - segmentOffsetMeters).coerceIn(0.0, totalDistance)
-                }
-                val progress = (covered / totalDistance).toFloat().coerceIn(0f, 1f)
+                val effectiveSpeedKmh = if (result.finished) 0f else targetSpeedKmh
                 val accuracy = jitterAccuracy(currentSettings.accuracyMeters)
-
                 val res = injector.pushLocation(
                     latitude = drifted.latitude,
                     longitude = drifted.longitude,
                     altitudeMeters = currentSettings.altitudeMeters,
                     accuracyMeters = accuracy,
-                    bearingDeg = bearing,
-                    speedMetersPerSec = (targetSpeedKmh / 3.6f)
+                    bearingDeg = result.bearingDeg,
+                    speedMetersPerSec = (effectiveSpeedKmh / 3.6f)
                 )
                 if (res is InjectionResult.Error && res.isSecurityError) {
                     failSession(res.message)
@@ -482,19 +466,24 @@ class MockLocationService : Service() {
                     it.copy(
                         currentLat = drifted.latitude,
                         currentLng = drifted.longitude,
-                        bearing = bearing,
-                        speedKmh = targetSpeedKmh,
+                        bearing = result.bearingDeg,
+                        speedKmh = effectiveSpeedKmh,
                         accuracyMeters = accuracy,
-                        routeIndex = currentIdx,
-                        routeProgress = progress,
-                        routeDistanceCoveredMeters = covered,
-                        routeTotalDistanceMeters = totalDistance,
+                        altitudeMeters = currentSettings.altitudeMeters,
+                        routeIndex = result.waypointIndex,
+                        routeProgress = result.progress,
+                        routeDistanceCoveredMeters = result.distanceCoveredMeters,
+                        routeTotalDistanceMeters = walker.totalDistanceMeters,
                         loopMode = loopMode,
                         elapsedSeconds = elapsed
                     )
                 }
                 maybeRefreshNotification()
-                delay(currentSettings.updateIntervalMs.coerceIn(500L, 1500L))
+                // BUG-07 fix: honor the full configured 500–2500ms interval range
+                delay(
+                    currentSettings.updateIntervalMs
+                        .coerceIn(SimulationLimits.MIN_INTERVAL_MS, SimulationLimits.MAX_INTERVAL_MS)
+                )
             }
         }
     }
@@ -502,6 +491,7 @@ class MockLocationService : Service() {
     private fun failSession(message: String) {
         tickerJob?.cancel()
         injector.shutdown()
+        isPaused.set(false)
         MockSessionController.updateState {
             it.copy(
                 status = SessionStatus.ERROR,
@@ -516,7 +506,9 @@ class MockLocationService : Service() {
     private fun stopSimulationAndExit() {
         tickerJob?.cancel()
         injector.shutdown()
-        isPaused = false
+        isPaused.set(false)
+        sessionStartElapsedMs = 0L
+        altitudeOverrideMeters = null
         MockSessionController.updateState {
             it.copy(
                 status = SessionStatus.IDLE,
@@ -562,16 +554,20 @@ class MockLocationService : Service() {
 
     private fun updateNotificationNow() {
         val state = MockSessionController.sessionState.value
-        val title = if (isPaused) {
+        val pausedNow = isPaused.get()
+        val title = if (pausedNow) {
             getString(R.string.notif_title_paused, state.mode.label)
         } else {
             getString(R.string.notif_title_active, state.mode.label)
         }
         val coords = GeoMath.formatCoord(state.currentLat, state.currentLng, 4)
-        val speedPart = if (state.speedKmh > 0.2f) " • ${"%.1f".format(state.speedKmh)} km/h" else ""
+        // BUG-12 fix: Locale.US formatting for telemetry
+        val speedPart = if (state.speedKmh > 0.2f) {
+            String.format(Locale.US, " • %.1f km/h", state.speedKmh)
+        } else ""
         val content = "$coords$speedPart • ${GeoMath.formatDuration(state.elapsedSeconds)}"
         val mgr = getSystemService(NotificationManager::class.java)
-        mgr.notify(NOTIFICATION_ID, buildNotification(title, content, isPaused))
+        mgr.notify(NOTIFICATION_ID, buildNotification(title, content, pausedNow))
     }
 
     private fun buildNotification(
@@ -602,14 +598,19 @@ class MockLocationService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        // IMPORTANCE_MIN + PRIORITY_MIN + setSilent(true) keeps the live card quietly inside
+        // the pull-down notification panel without placing an icon across the top status bar.
+        return NotificationCompat.Builder(this, PinShiftIdentity.NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notif_pin)
             .setContentTitle(title)
             .setContentText(content)
             .setContentIntent(openAppIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .addAction(
                 if (paused) R.drawable.ic_notif_play else R.drawable.ic_notif_pause,
@@ -618,7 +619,7 @@ class MockLocationService : Service() {
             )
             .addAction(
                 R.drawable.ic_notif_stop,
-                getString(R.string.action_stop_spoofing),
+                getString(R.string.action_turn_off),
                 stopIntent
             )
             .build()
@@ -626,15 +627,22 @@ class MockLocationService : Service() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val mgr = getSystemService(NotificationManager::class.java)
+            // Retire older IMPORTANCE_LOW channel if present so user gets clean panel-only behavior
+            runCatching { mgr.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
+
             val channel = NotificationChannel(
-                CHANNEL_ID,
+                PinShiftIdentity.NOTIFICATION_CHANNEL_ID,
                 getString(R.string.notif_channel_name),
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_MIN
             ).apply {
                 description = getString(R.string.notif_channel_desc)
                 setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
+                setSound(null, null)
             }
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            mgr.createNotificationChannel(channel)
         }
     }
 
@@ -648,7 +656,7 @@ class MockLocationService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
-        private const val CHANNEL_ID = "pinshift_live_mock"
+        private const val LEGACY_CHANNEL_ID = "pinshift_live_mock"
         private const val NOTIFICATION_ID = 4109
 
         const val ACTION_START_STATIC = "com.example.action.START_STATIC"
@@ -660,11 +668,11 @@ class MockLocationService : Service() {
         const val EXTRA_LAT = "extra_lat"
         const val EXTRA_LNG = "extra_lng"
         const val EXTRA_LABEL = "extra_label"
+        const val EXTRA_ALTITUDE = "extra_altitude"
         const val EXTRA_SPEED_KMH = "extra_speed_kmh"
         const val EXTRA_ROUTE_ID = "extra_route_id"
         const val EXTRA_ROUTE_NAME = "extra_route_name"
-        const val EXTRA_ROUTE_LATS = "extra_route_lats"
-        const val EXTRA_ROUTE_LNGS = "extra_route_lngs"
         const val EXTRA_LOOP_MODE = "extra_loop_mode"
+        const val EXTRA_PRESERVE_SESSION = "extra_preserve_session"
     }
 }

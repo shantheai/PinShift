@@ -1,19 +1,14 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
--->
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Explicit Data Extraction rules for Android 12+ (SEC-02).
+     Cloud backup and device transfer intentionally preserve favorites, routes, and settings
+     while excluding cached map tiles and temporary files. -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <include domain="database" path="pinshift_local.db" />
+        <include domain="file" path="datastore/pinshift_settings.preferences_pb" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <include domain="database" path="pinshift_local.db" />
+        <include domain="file" path="datastore/pinshift_settings.preferences_pb" />
     </device-transfer>
-    -->
 </data-extraction-rules>

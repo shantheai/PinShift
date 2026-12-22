@@ -1,0 +1,33 @@
+# PinShift Privacy Policy
+
+Last updated: December 2026
+
+PinShift is designed to keep your saved data on your device without requiring an account or operating any PinShift-owned backend servers.
+
+## 1. Local Data Storage
+
+PinShift stores the following data locally on your device:
+- **Saved Favorites, Custom Routes, and Simulation History** in a local Room database (`pinshift_local.db`)
+- **Simulation Settings and Last Selected Coordinates** in Jetpack DataStore (`pinshift_settings.preferences_pb`)
+
+History is automatically pruned to the most recent 100 entries. You can delete individual favorites, routes, or clear history at any time inside the **Saved** tab.
+
+## 2. Android Cloud Backup
+
+If Android Auto Backup / device-to-device transfer is enabled on your device, PinShift uses explicit backup rules (`backup_rules.xml` and `data_extraction_rules.xml`) that include only `pinshift_local.db` and `datastore/pinshift_settings.preferences_pb`. You can disable backup for PinShift in your device's Android backup settings.
+
+## 3. Third-Party Network Requests
+
+PinShift communicates with OpenStreetMap services using a unified `User-Agent` header (`PinShiftAndroid/1.0 (https://github.com/shantheai/PinShift)`):
+- **OpenStreetMap Tile Server (`tile.openstreetmap.org`)**: Map tile requests reveal the approximate map area you are viewing.
+- **OpenStreetMap Nominatim (`nominatim.openstreetmap.org`)**:
+  - **Place Search**: Sends the text query you type into the search bar.
+  - **Automatic Reverse-Geocoding**: Enabled by default to resolve human-readable place names for the selected coordinates (rate-limited to ≥ 1.1 seconds between calls with local caching). You can disable automatic reverse-geocoding at any time in **Settings → Privacy & Geocoding**.
+
+## 4. System-Wide Mock Location Injection
+
+When you start a simulation, PinShift injects fabricated GPS fixes system-wide via Android's `LocationManager` test providers (`GPS`, `NETWORK`) and Google Play Services `FusedLocationProviderClient` mock mode. Other apps on your device that request location will receive these simulated coordinates while the service runs. PinShift does not read or transmit your real GPS location to any third party.
+
+## 5. Contact
+
+Questions or issues can be reported at [github.com/shantheai/PinShift](https://github.com/shantheai/PinShift).

@@ -7,9 +7,12 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import android.os.SystemClock
+import android.view.MotionEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -22,6 +25,7 @@ import com.example.data.model.LatLngPoint
 import com.example.data.model.LiveSessionState
 import com.example.data.model.MapTileStyle
 import com.example.data.model.SessionStatus
+import com.example.data.model.SimulationMode
 import com.example.ui.MapCameraRequest
 import com.example.ui.theme.RadarEmerald
 import com.example.ui.theme.SignalCyan
@@ -52,10 +56,7 @@ class OsmMapHandle {
 }
 
 private fun createObsidianCyanFilter(): ColorMatrixColorFilter {
-    // Partially desaturate OSM colors so highways don't invert to harsh green/magenta
-    // while retaining a subtle cool tint on water bodies.
     val desaturate = ColorMatrix().apply { setSaturation(0.28f) }
-    // Invert and shift into deep obsidian slate (~#0F1722) with cool slate-cyan roads and ice-cyan labels.
     val obsidianCyan = ColorMatrix(
         floatArrayOf(
             -0.78f, 0f, 0f, 0f, 202f,
@@ -89,6 +90,8 @@ fun OsmMapView(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val darkTileFilter = remember { createObsidianCyanFilter() }
+    // BUG-04 fix: track programmatic flight window so animateTo never misclassifies as user pan
+    val suppressUserPanUntilMs = remember { mutableLongStateOf(0L) }
 
     val mapView = remember {
         MapView(context).apply {
@@ -126,18 +129,17 @@ fun OsmMapView(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Track user gestures & tap events
     DisposableEffect(mapView, onCenterChanged, onMapTapped) {
-        var userScrolling = false
+        var userTouchActive = false
         val listener = object : MapListener {
             override fun onScroll(event: ScrollEvent?): Boolean {
                 val center = mapView.mapCenter
-                onCenterChanged(center.latitude, center.longitude, userScrolling)
+                val isProgrammatic = SystemClock.elapsedRealtime() < suppressUserPanUntilMs.longValue
+                val fromUser = userTouchActive && !isProgrammatic
+                onCenterChanged(center.latitude, center.longitude, fromUser)
                 return false
             }
 
@@ -157,8 +159,16 @@ fun OsmMapView(
             }
         })
 
-        mapView.setOnTouchListener { _, _ ->
-            userScrolling = true
+        mapView.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    userTouchActive = true
+                    suppressUserPanUntilMs.longValue = 0L
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    userTouchActive = false
+                }
+            }
             false
         }
         mapView.addMapListener(listener)
@@ -167,10 +177,10 @@ fun OsmMapView(
         onDispose {
             mapView.removeMapListener(listener)
             mapView.overlays.remove(eventsOverlay)
+            mapView.setOnTouchListener(null)
         }
     }
 
-    // Toggle dark obsidian-cyan filter on shared keyless OSM tilesOverlay
     LaunchedEffect(mapStyle) {
         val isDark = mapStyle == MapTileStyle.DARK
         mapView.overlayManager.tilesOverlay.setColorFilter(if (isDark) darkTileFilter else null)
@@ -182,9 +192,9 @@ fun OsmMapView(
         mapView.invalidate()
     }
 
-    // Execute programmatic camera requests
     LaunchedEffect(cameraRequest?.token) {
         cameraRequest ?: return@LaunchedEffect
+        suppressUserPanUntilMs.longValue = SystemClock.elapsedRealtime() + 1200L
         val target = GeoPoint(cameraRequest.latitude, cameraRequest.longitude)
         if (cameraRequest.zoom != null) {
             mapView.controller.setZoom(cameraRequest.zoom)
@@ -193,7 +203,7 @@ fun OsmMapView(
         onCameraRequestHandled()
     }
 
-    // Manage dynamic overlays (route polyline, waypoints, active mock beacon)
+    // PERF-01 fix: split static route/waypoint overlays from per-tick beacon repositioning
     val routeLine = remember {
         Polyline().apply {
             outlinePaint.color = SignalCyan.toArgb()
@@ -211,9 +221,7 @@ fun OsmMapView(
             outlinePaint.isAntiAlias = true
         }
     }
-    val activeBeaconDrawable = remember(context) {
-        createBeaconDrawable(context)
-    }
+    val activeBeaconDrawable = remember(context) { createBeaconDrawable(context) }
     val activeMarker = remember {
         Marker(mapView).apply {
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
@@ -223,61 +231,64 @@ fun OsmMapView(
     }
     val waypointMarkers = remember { mutableListOf<Marker>() }
 
-    LaunchedEffect(
-        draftWaypoints,
-        showRouteWaypoints,
-        liveSession.status,
-        liveSession.currentLat,
-        liveSession.currentLng,
-        liveSession.accuracyMeters,
-        liveSession.routeWaypoints
-    ) {
-        // Clear previous dynamic overlays cleanly
-        mapView.overlays.remove(routeLine)
-        mapView.overlays.remove(accuracyCircle)
-        mapView.overlays.remove(activeMarker)
-        waypointMarkers.forEach { mapView.overlays.remove(it) }
-        waypointMarkers.clear()
-
-        val activeRoutePts = if (
-            liveSession.status == SessionStatus.ACTIVE || liveSession.status == SessionStatus.PAUSED
-        ) {
-            if (liveSession.routeWaypoints.size >= 2 && liveSession.mode == com.example.data.model.SimulationMode.ROUTE) {
-                liveSession.routeWaypoints
-            } else {
-                draftWaypoints
-            }
+    val isLive = liveSession.status == SessionStatus.ACTIVE || liveSession.status == SessionStatus.PAUSED
+    val displayedRoutePoints = remember(showRouteWaypoints, isLive, liveSession.mode, liveSession.routeWaypoints, draftWaypoints) {
+        val shouldShow = showRouteWaypoints || (isLive && liveSession.mode == SimulationMode.ROUTE)
+        if (!shouldShow) {
+            emptyList()
+        } else if (isLive && liveSession.mode == SimulationMode.ROUTE && liveSession.routeWaypoints.size >= 2) {
+            liveSession.routeWaypoints
         } else {
             draftWaypoints
         }
+    }
 
-        if (showRouteWaypoints || (liveSession.status == SessionStatus.ACTIVE && liveSession.mode == com.example.data.model.SimulationMode.ROUTE)) {
-            if (activeRoutePts.size >= 2) {
-                routeLine.setPoints(activeRoutePts.map { GeoPoint(it.latitude, it.longitude) })
-                mapView.overlays.add(routeLine)
-            }
-            activeRoutePts.forEachIndexed { idx, pt ->
-                val marker = Marker(mapView).apply {
-                    position = GeoPoint(pt.latitude, pt.longitude)
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                    icon = createWaypointBadge(context, idx + 1, isStart = idx == 0, isEnd = idx == activeRoutePts.lastIndex)
-                    setInfoWindow(null)
-                }
-                waypointMarkers.add(marker)
-                mapView.overlays.add(marker)
-            }
+    // Rebuild route polyline & numbered waypoint bitmaps ONLY when waypoint list actually changes
+    LaunchedEffect(displayedRoutePoints) {
+        mapView.overlays.remove(routeLine)
+        waypointMarkers.forEach { mapView.overlays.remove(it) }
+        waypointMarkers.clear()
+
+        if (displayedRoutePoints.size >= 2) {
+            routeLine.setPoints(displayedRoutePoints.map { GeoPoint(it.latitude, it.longitude) })
+            mapView.overlays.add(routeLine)
         }
+        displayedRoutePoints.forEachIndexed { idx, pt ->
+            val marker = Marker(mapView).apply {
+                position = GeoPoint(pt.latitude, pt.longitude)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                icon = createWaypointBadge(
+                    context = context,
+                    number = idx + 1,
+                    isStart = idx == 0,
+                    isEnd = idx == displayedRoutePoints.lastIndex
+                )
+                setInfoWindow(null)
+            }
+            waypointMarkers.add(marker)
+            mapView.overlays.add(marker)
+        }
+        mapView.invalidate()
+    }
 
-        if (liveSession.status == SessionStatus.ACTIVE || liveSession.status == SessionStatus.PAUSED) {
+    // Reposition existing beacon & accuracy circle smoothly on each tick (zero bitmap churn!)
+    LaunchedEffect(isLive, liveSession.currentLat, liveSession.currentLng, liveSession.accuracyMeters) {
+        if (isLive) {
             val center = GeoPoint(liveSession.currentLat, liveSession.currentLng)
             val radius = liveSession.accuracyMeters.toDouble().coerceAtLeast(8.0)
             accuracyCircle.points = Polygon.pointsAsCircle(center, radius)
-            mapView.overlays.add(accuracyCircle)
-
             activeMarker.position = center
-            mapView.overlays.add(activeMarker)
-        }
 
+            if (!mapView.overlays.contains(accuracyCircle)) {
+                mapView.overlays.add(accuracyCircle)
+            }
+            if (!mapView.overlays.contains(activeMarker)) {
+                mapView.overlays.add(activeMarker)
+            }
+        } else {
+            mapView.overlays.remove(accuracyCircle)
+            mapView.overlays.remove(activeMarker)
+        }
         mapView.invalidate()
     }
 

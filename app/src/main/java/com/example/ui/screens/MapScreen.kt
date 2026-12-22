@@ -440,28 +440,28 @@ private fun StatusTelemetryPill(
             RadarEmerald.copy(alpha = 0.65f),
             RadarEmerald,
             Icons.Default.CheckCircle,
-            "ACTIVE • ${live.mode.label} • ${GeoMath.formatDuration(live.elapsedSeconds)}"
+            "${stringResource(R.string.status_active)} • ${live.mode.label} • ${GeoMath.formatDuration(live.elapsedSeconds)}"
         )
         live.status == SessionStatus.PAUSED -> PillVisual(
             CautionAmberContainer.copy(alpha = 0.92f),
             CautionAmber.copy(alpha = 0.65f),
             CautionAmber,
             Icons.Default.Warning,
-            "PAUSED • ${live.mode.label}"
+            "${stringResource(R.string.status_paused)} • ${live.mode.label}"
         )
         !isReady -> PillVisual(
             CautionAmberContainer.copy(alpha = 0.92f),
             CautionAmber.copy(alpha = 0.65f),
             CautionAmber,
             Icons.Default.Warning,
-            "Setup needed — tap to enable mock GPS"
+            stringResource(R.string.status_setup_needed)
         )
         else -> PillVisual(
             SurfaceDarkTranslucent,
             HairlineBorderBright,
             RadarEmerald,
             Icons.Default.CheckCircle,
-            "READY • Mock GPS enabled"
+            "${stringResource(R.string.status_ready)} • Mock GPS enabled"
         )
     }
 

@@ -31,6 +31,9 @@ interface PinShiftDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertHistory(entry: HistoryEntity): Long
 
+    @Query("DELETE FROM history_entries WHERE id NOT IN (SELECT id FROM history_entries ORDER BY startedAt DESC LIMIT :maxRows)")
+    suspend fun pruneHistory(maxRows: Int)
+
     @Query("DELETE FROM history_entries WHERE id = :id")
     suspend fun deleteHistoryById(id: Long)
 

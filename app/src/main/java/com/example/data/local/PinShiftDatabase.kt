@@ -28,9 +28,7 @@ abstract class PinShiftDatabase : RoomDatabase() {
                     context.applicationContext,
                     PinShiftDatabase::class.java,
                     "pinshift_local.db"
-                )
-                    .fallbackToDestructiveMigration(true)
-                    .build()
+                ).build()
                     .also { INSTANCE = it }
             }
         }

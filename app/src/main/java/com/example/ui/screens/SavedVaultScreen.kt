@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
@@ -121,7 +122,7 @@ fun SavedVaultScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Saved Vault",
+                    text = stringResource(R.string.title_saved_vault),
                     style = MaterialTheme.typography.headlineMedium,
                     color = TextPrimary
                 )
@@ -137,7 +138,7 @@ fun SavedVaultScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Clear", color = AlertCoral)
+                        Text(stringResource(R.string.action_clear), color = AlertCoral)
                     }
                 }
             }
@@ -221,6 +222,7 @@ fun SavedVaultScreen(
                                         item.latitude,
                                         item.longitude,
                                         item.name,
+                                        altitudeMeters = item.altitude,
                                         autoStart = false
                                     )
                                 },
@@ -230,9 +232,11 @@ fun SavedVaultScreen(
                                         item.latitude,
                                         item.longitude,
                                         item.name,
+                                        altitudeMeters = item.altitude,
                                         autoStart = true
                                     )
                                 },
+                                onEdit = { viewModel.startEditingLocation(item) },
                                 onCopy = {
                                     copyToClipboard(context, GeoMath.formatCoord(item.latitude, item.longitude, 6), onShowMessage)
                                 },
@@ -307,6 +311,7 @@ private fun FavoriteCard(
     item: SavedLocation,
     onLoad: () -> Unit,
     onStartNow: () -> Unit,
+    onEdit: () -> Unit,
     onCopy: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -355,11 +360,17 @@ private fun FavoriteCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${item.category.label} • ${GeoMath.formatCoord(item.latitude, item.longitude, 4)}",
-                    style = MonoTelemetrySmall,
+                    text = "${item.category.label} • ${item.altitude.toInt()}m alt",
+                    style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = GeoMath.formatCoord(item.latitude, item.longitude, 4),
+                    style = MonoTelemetrySmall,
+                    color = SignalCyan,
+                    maxLines = 1
                 )
             }
             IconButton(onClick = onStartNow) {
@@ -367,7 +378,15 @@ private fun FavoriteCard(
                     imageVector = Icons.Default.PlayArrow,
                     contentDescription = "Spoof this location now",
                     tint = RadarEmerald,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            IconButton(onClick = onEdit, modifier = Modifier.testTag("edit_favorite_button")) {
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = stringResource(R.string.action_edit),
+                    tint = SignalCyan,
+                    modifier = Modifier.size(19.dp)
                 )
             }
             IconButton(onClick = onCopy) {
@@ -375,7 +394,7 @@ private fun FavoriteCard(
                     imageVector = Icons.Default.ContentCopy,
                     contentDescription = stringResource(R.string.action_copy_coords),
                     tint = TextSecondary,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
             IconButton(onClick = onDelete) {
@@ -383,7 +402,7 @@ private fun FavoriteCard(
                     imageVector = Icons.Default.Delete,
                     contentDescription = stringResource(R.string.action_delete),
                     tint = AlertCoral,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }

@@ -111,15 +111,6 @@ object GeoMath {
         return String.format(Locale.US, pattern, lat, lng)
     }
 
-    fun formatSingleCoord(value: Double, isLat: Boolean): String {
-        val suffix = if (isLat) {
-            if (value >= 0) "N" else "S"
-        } else {
-            if (value >= 0) "E" else "W"
-        }
-        return String.format(Locale.US, "%.5f° %s", kotlin.math.abs(value), suffix)
-    }
-
     fun formatDistance(meters: Double): String {
         return if (meters < 1000.0) {
             String.format(Locale.US, "%.0f m", meters)
@@ -144,6 +135,10 @@ object GeoMath {
         val metersPerSec = speedKmh / 3.6
         val seconds = (distanceMeters / metersPerSec).toLong().coerceAtLeast(1L)
         return formatDuration(seconds)
+    }
+
+    fun formatDecimal(value: Double, decimals: Int = 1): String {
+        return String.format(Locale.US, "%.${decimals}f", value)
     }
 
     fun bearingToCompass(bearingDeg: Float): String {

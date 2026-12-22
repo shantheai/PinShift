@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeveloperMode
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,11 +63,14 @@ import com.example.ui.theme.TextOnAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VoidBlack
+import com.example.util.GeoMath
+import com.example.util.SimulationLimits
 
 @Composable
 fun SettingsScreen(
     state: MainUiState,
     viewModel: MainViewModel,
+    onRequestNotifications: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -89,7 +94,7 @@ fun SettingsScreen(
         ) {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Settings",
+                text = stringResource(R.string.title_settings),
                 style = MaterialTheme.typography.headlineMedium,
                 color = TextPrimary
             )
@@ -166,7 +171,54 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.DeveloperMode, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Dev Options")
+                            Text(stringResource(R.string.action_open_dev_options))
+                        }
+                    }
+                }
+            }
+
+            // Silent Notification Panel Card
+            SettingsCard(title = "Notification Panel Control") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Notifications,
+                        contentDescription = null,
+                        tint = if (readiness.hasNotificationPermission) RadarEmerald else CautionAmber,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (readiness.hasNotificationPermission) {
+                                "Active in notification shade"
+                            } else {
+                                "Notifications disabled"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Pull down the notification bar while spoofing to see status and tap Turn Off. Silent mode keeps the top status bar uncluttered.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    if (!readiness.hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        Button(
+                            onClick = onRequestNotifications,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = SignalCyan,
+                                contentColor = TextOnAccent
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_enable_notifications")
+                        ) {
+                            Text("Enable")
                         }
                     }
                 }
@@ -190,6 +242,35 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                }
+            }
+
+            // Privacy & Geocoding Card (SEC-01)
+            SettingsCard(title = "Privacy & Geocoding") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Auto Reverse-Geocode", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                        Text(
+                            "Looks up street names by sending selected coordinates to OpenStreetMap Nominatim (rate-limited & cached).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = settings.enableReverseGeocoding,
+                        onCheckedChange = { checked ->
+                            viewModel.updateSettings { it.copy(enableReverseGeocoding = checked) }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = TextOnAccent,
+                            checkedTrackColor = RadarEmerald
+                        ),
+                        modifier = Modifier.testTag("settings_reverse_geocode_switch")
+                    )
                 }
             }
 
@@ -224,9 +305,9 @@ fun SettingsScreen(
                 if (settings.enableDrift) {
                     SliderSettingRow(
                         label = "Drift Radius",
-                        valueText = "${"%.1f".format(settings.driftRadiusMeters)} m",
+                        valueText = "${GeoMath.formatDecimal(settings.driftRadiusMeters.toDouble(), 1)} m",
                         value = settings.driftRadiusMeters,
-                        range = 0.5f..15f,
+                        range = SimulationLimits.MIN_DRIFT_METERS..SimulationLimits.MAX_DRIFT_METERS,
                         onChange = { valM ->
                             viewModel.updateSettings { it.copy(driftRadiusMeters = valM) }
                         }
@@ -237,7 +318,7 @@ fun SettingsScreen(
                     label = "Update Interval",
                     valueText = "${settings.updateIntervalMs} ms",
                     value = settings.updateIntervalMs.toFloat(),
-                    range = 500f..2500f,
+                    range = SimulationLimits.MIN_INTERVAL_MS.toFloat()..SimulationLimits.MAX_INTERVAL_MS.toFloat(),
                     steps = 7,
                     onChange = { valMs ->
                         viewModel.updateSettings { it.copy(updateIntervalMs = (valMs / 250f).toLong() * 250L) }
@@ -246,9 +327,9 @@ fun SettingsScreen(
 
                 SliderSettingRow(
                     label = "Reported Accuracy",
-                    valueText = "±${"%.1f".format(settings.accuracyMeters)} m",
+                    valueText = "±${GeoMath.formatDecimal(settings.accuracyMeters.toDouble(), 1)} m",
                     value = settings.accuracyMeters,
-                    range = 1.5f..25f,
+                    range = SimulationLimits.MIN_ACCURACY_METERS..SimulationLimits.MAX_ACCURACY_METERS,
                     onChange = { valA ->
                         viewModel.updateSettings { it.copy(accuracyMeters = valA) }
                     }
@@ -258,7 +339,7 @@ fun SettingsScreen(
                     label = "Altitude Override",
                     valueText = "${settings.altitudeMeters.toInt()} m",
                     value = settings.altitudeMeters.toFloat(),
-                    range = 0f..500f,
+                    range = 0f..SimulationLimits.MAX_ALTITUDE_METERS,
                     onChange = { valAlt ->
                         viewModel.updateSettings { it.copy(altitudeMeters = valAlt.toDouble()) }
                     }
@@ -271,7 +352,7 @@ fun SettingsScreen(
                     label = "Default Joystick Speed",
                     valueText = "${settings.defaultSpeedKmh.toInt()} km/h",
                     value = settings.defaultSpeedKmh,
-                    range = 2f..100f,
+                    range = SimulationLimits.MIN_SPEED_KMH..SimulationLimits.MAX_SPEED_KMH,
                     onChange = { valSpd ->
                         viewModel.updateSettings { it.copy(defaultSpeedKmh = valSpd) }
                         viewModel.updateJoystickSpeed(valSpd)

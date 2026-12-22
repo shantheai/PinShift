@@ -18,9 +18,11 @@ import com.example.data.model.SessionStatus
 import com.example.data.model.SetupReadiness
 import com.example.data.model.SimulationMode
 import com.example.data.model.SimulationSettings
+import com.example.data.model.clampSpeedKmh
 import com.example.service.MockSessionController
 import com.example.service.SetupChecker
 import com.example.util.GeoMath
+import com.example.util.SimulationLimits
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -60,6 +62,7 @@ data class MainUiState(
     val setupReadiness: SetupReadiness = SetupReadiness(),
     val showSetupSheet: Boolean = false,
     val showSaveLocationDialog: Boolean = false,
+    val editingLocation: SavedLocation? = null,
     val showSaveRouteDialog: Boolean = false,
     val cameraRequest: MapCameraRequest? = null,
     val savedLocations: List<SavedLocation> = emptyList(),
@@ -75,7 +78,15 @@ data class MainUiState(
 sealed interface UiEvent {
     data class ShowMessage(val message: String, val undoAction: (() -> Unit)? = null) : UiEvent
     data object NavigateToMap : UiEvent
+    data object RequestNotificationPermission : UiEvent
 }
+
+private data class PendingHistoryRecord(
+    val label: String,
+    val latitude: Double,
+    val longitude: Double,
+    val mode: SimulationMode
+)
 
 private data class LocalScreenState(
     val selectedLat: Double = 40.7580,
@@ -95,6 +106,7 @@ private data class LocalScreenState(
     val setupReadiness: SetupReadiness = SetupReadiness(),
     val showSetupSheet: Boolean = false,
     val showSaveLocationDialog: Boolean = false,
+    val editingLocation: SavedLocation? = null,
     val showSaveRouteDialog: Boolean = false,
     val cameraRequest: MapCameraRequest? = null
 )
@@ -115,6 +127,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var searchJob: Job? = null
     private var reverseGeocodeJob: Job? = null
+    private var saveCoordJob: Job? = null
+    private var pendingHistory: PendingHistoryRecord? = null
+    private var hasPromptedNotifications = false
 
     val uiState: StateFlow<MainUiState> = combine(
         localState,
@@ -152,6 +167,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             setupReadiness = local.setupReadiness,
             showSetupSheet = local.showSetupSheet,
             showSaveLocationDialog = local.showSaveLocationDialog,
+            editingLocation = local.editingLocation,
             showSaveRouteDialog = local.showSaveRouteDialog,
             cameraRequest = local.cameraRequest,
             savedLocations = saved,
@@ -181,6 +197,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             MockSessionController.configuredSpeedKmh = settings.defaultSpeedKmh
             scheduleReverseGeocode(lat, lng)
         }
+
+        // BUG-06 fix: write history only after MockLocationService confirms ACTIVE status
+        viewModelScope.launch {
+            MockSessionController.sessionState.collect { live ->
+                when (live.status) {
+                    SessionStatus.ACTIVE -> {
+                        pendingHistory?.let { pending ->
+                            pendingHistory = null
+                            locationRepo.recordHistory(
+                                label = pending.label,
+                                latitude = pending.latitude,
+                                longitude = pending.longitude,
+                                mode = pending.mode
+                            )
+                        }
+                    }
+                    SessionStatus.ERROR, SessionStatus.IDLE -> {
+                        pendingHistory = null
+                    }
+                    SessionStatus.PAUSED -> Unit
+                }
+            }
+        }
     }
 
     fun refreshSetupStatus() {
@@ -194,7 +233,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSaveLocationDialogVisible(visible: Boolean) {
-        localState.update { it.copy(showSaveLocationDialog = visible) }
+        localState.update { it.copy(showSaveLocationDialog = visible, editingLocation = null) }
+    }
+
+    fun startEditingLocation(location: SavedLocation) {
+        localState.update { it.copy(editingLocation = location, showSaveLocationDialog = true) }
     }
 
     fun setSaveRouteDialogVisible(visible: Boolean) {
@@ -212,6 +255,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onMapTargetChanged(lat: Double, lng: Double, fromUserPan: Boolean) {
+        if (!fromUserPan) return
         val current = localState.value
         val dist = GeoMath.haversineMeters(current.selectedLat, current.selectedLng, lat, lng)
         if (dist < 1.5) return
@@ -220,12 +264,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 selectedLat = lat,
                 selectedLng = lng,
-                selectedLabel = if (fromUserPan) GeoMath.formatCoord(lat, lng, 5) else it.selectedLabel
+                selectedLabel = GeoMath.formatCoord(lat, lng, 5)
             )
         }
-        viewModelScope.launch {
-            preferencesStore.saveLastCoordinate(lat, lng)
-        }
+        scheduleLastCoordSave(lat, lng)
         scheduleReverseGeocode(lat, lng)
     }
 
@@ -242,9 +284,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             scheduleReverseGeocode(lat, lng)
-            viewModelScope.launch {
-                preferencesStore.saveLastCoordinate(lat, lng)
-            }
+            scheduleLastCoordSave(lat, lng)
         }
     }
 
@@ -300,9 +340,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 cameraRequest = MapCameraRequest(item.latitude, item.longitude, zoom = 16.0)
             )
         }
-        viewModelScope.launch {
-            preferencesStore.saveLastCoordinate(item.latitude, item.longitude)
-        }
+        scheduleLastCoordSave(item.latitude, item.longitude)
     }
 
     fun clearSearch() {
@@ -314,7 +352,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Joystick Controls
     fun updateJoystickSpeed(speedKmh: Float) {
-        val clamped = speedKmh.coerceIn(2f, 100f)
+        val clamped = clampSpeedKmh(speedKmh)
         localState.update { it.copy(joystickSpeedKmh = clamped) }
         MockSessionController.updateSpeed(clamped)
     }
@@ -330,9 +368,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Route Draft Controls
     fun appendDraftWaypoint(point: LatLngPoint) {
-        localState.update {
-            it.copy(draftWaypoints = it.draftWaypoints + point)
+        val current = localState.value.draftWaypoints
+        if (current.size >= SimulationLimits.MAX_ROUTE_WAYPOINTS) {
+            _events.tryEmit(
+                UiEvent.ShowMessage("Maximum of ${SimulationLimits.MAX_ROUTE_WAYPOINTS} waypoints reached.")
+            )
+            return
         }
+        localState.update { it.copy(draftWaypoints = it.draftWaypoints + point) }
     }
 
     fun undoLastWaypoint() {
@@ -350,7 +393,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateDraftRouteSpeed(speedKmh: Float) {
-        val clamped = speedKmh.coerceIn(2f, 120f)
+        val clamped = clampSpeedKmh(speedKmh)
         localState.update { it.copy(draftRouteSpeedKmh = clamped) }
         if (MockSessionController.sessionState.value.mode == SimulationMode.ROUTE) {
             MockSessionController.updateSpeed(clamped)
@@ -362,10 +405,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         MockSessionController.updateLoopMode(mode)
     }
 
-    fun jumpToRouteWaypoint(index: Int) {
-        MockSessionController.requestJumpToWaypoint(index)
-    }
-
     // Primary Spoofing Actions
     fun startPrimarySimulation(context: Context) {
         refreshSetupStatus()
@@ -374,27 +413,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             localState.update { it.copy(showSetupSheet = true) }
             return
         }
+        maybePromptNotificationPermission(readiness)
 
         val state = localState.value
         when (state.selectedMode) {
             SimulationMode.STATIC -> {
+                pendingHistory = PendingHistoryRecord(
+                    state.selectedLabel,
+                    state.selectedLat,
+                    state.selectedLng,
+                    SimulationMode.STATIC
+                )
                 MockSessionController.startStatic(
                     context = context,
                     latitude = state.selectedLat,
                     longitude = state.selectedLng,
                     label = state.selectedLabel
                 )
-                viewModelScope.launch {
-                    locationRepo.recordHistory(
-                        state.selectedLabel,
-                        state.selectedLat,
-                        state.selectedLng,
-                        SimulationMode.STATIC
-                    )
-                }
             }
 
             SimulationMode.JOYSTICK -> {
+                pendingHistory = PendingHistoryRecord(
+                    state.selectedLabel,
+                    state.selectedLat,
+                    state.selectedLng,
+                    SimulationMode.JOYSTICK
+                )
                 MockSessionController.startJoystick(
                     context = context,
                     latitude = state.selectedLat,
@@ -402,14 +446,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     label = state.selectedLabel,
                     speedKmh = state.joystickSpeedKmh
                 )
-                viewModelScope.launch {
-                    locationRepo.recordHistory(
-                        state.selectedLabel,
-                        state.selectedLat,
-                        state.selectedLng,
-                        SimulationMode.JOYSTICK
-                    )
-                }
             }
 
             SimulationMode.ROUTE -> {
@@ -418,6 +454,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     return
                 }
                 val name = state.draftRouteName.ifBlank { "Live Route (${state.draftWaypoints.size} stops)" }
+                val first = state.draftWaypoints.first()
+                pendingHistory = PendingHistoryRecord(name, first.latitude, first.longitude, SimulationMode.ROUTE)
                 MockSessionController.startRoute(
                     context = context,
                     routeId = null,
@@ -426,10 +464,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     speedKmh = state.draftRouteSpeedKmh,
                     loopMode = state.draftLoopMode
                 )
-                val first = state.draftWaypoints.first()
-                viewModelScope.launch {
-                    locationRepo.recordHistory(name, first.latitude, first.longitude, SimulationMode.ROUTE)
-                }
             }
         }
     }
@@ -463,27 +497,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         MockSessionController.clearError()
     }
 
-    // Persistence Actions
-    fun saveCurrentLocation(name: String, category: LocationCategory) {
+    // Persistence Actions (DC-01, DC-12)
+    fun saveOrUpdateLocation(name: String, category: LocationCategory, altitudeMeters: Double) {
         val state = localState.value
-        val finalName = name.trim().ifBlank { state.selectedLabel }
+        val editing = state.editingLocation
+        val safeAlt = altitudeMeters.coerceIn(0.0, SimulationLimits.MAX_ALTITUDE_METERS.toDouble())
+
         viewModelScope.launch {
-            locationRepo.saveLocation(
-                SavedLocation(
-                    name = finalName,
-                    address = state.selectedLabel,
-                    latitude = state.selectedLat,
-                    longitude = state.selectedLng,
-                    category = category,
-                    altitude = uiState.value.settings.altitudeMeters
+            if (editing != null) {
+                val finalName = name.trim().ifBlank { editing.name }
+                locationRepo.updateLocation(
+                    editing.copy(
+                        name = finalName,
+                        category = category,
+                        altitude = safeAlt
+                    )
                 )
-            )
-            localState.update { it.copy(showSaveLocationDialog = false) }
-            _events.tryEmit(UiEvent.ShowMessage("Saved \"$finalName\" to favorites"))
+                localState.update { it.copy(showSaveLocationDialog = false, editingLocation = null) }
+                _events.tryEmit(UiEvent.ShowMessage("Updated \"$finalName\""))
+            } else {
+                val finalName = name.trim().ifBlank { state.selectedLabel }
+                locationRepo.saveLocation(
+                    SavedLocation(
+                        name = finalName,
+                        address = state.selectedLabel,
+                        latitude = state.selectedLat,
+                        longitude = state.selectedLng,
+                        category = category,
+                        altitude = safeAlt
+                    )
+                )
+                localState.update { it.copy(showSaveLocationDialog = false, editingLocation = null) }
+                _events.tryEmit(UiEvent.ShowMessage("Saved \"$finalName\" to favorites"))
+            }
         }
     }
 
     fun promoteHistoryToFavorite(entry: HistoryEntry) {
+        val alt = uiState.value.settings.altitudeMeters
         viewModelScope.launch {
             locationRepo.saveLocation(
                 SavedLocation(
@@ -491,7 +542,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     address = GeoMath.formatCoord(entry.latitude, entry.longitude, 5),
                     latitude = entry.latitude,
                     longitude = entry.longitude,
-                    category = LocationCategory.FAVORITE
+                    category = LocationCategory.FAVORITE,
+                    altitude = alt
                 )
             )
             _events.tryEmit(UiEvent.ShowMessage("Added \"${entry.label}\" to favorites"))
@@ -510,9 +562,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteHistoryEntry(id: Long) {
-        viewModelScope.launch {
-            locationRepo.deleteHistory(id)
-        }
+        viewModelScope.launch { locationRepo.deleteHistory(id) }
     }
 
     fun clearAllHistory() {
@@ -536,9 +586,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 speedKmh = localState.value.draftRouteSpeedKmh,
                 loopMode = localState.value.draftLoopMode
             )
-            localState.update {
-                it.copy(showSaveRouteDialog = false, draftRouteName = finalName)
-            }
+            localState.update { it.copy(showSaveRouteDialog = false, draftRouteName = finalName) }
             _events.tryEmit(UiEvent.ShowMessage("Saved route \"$finalName\""))
         }
     }
@@ -566,6 +614,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         latitude: Double,
         longitude: Double,
         label: String,
+        altitudeMeters: Double? = null,
         autoStart: Boolean
     ) {
         localState.update {
@@ -577,16 +626,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 cameraRequest = MapCameraRequest(latitude, longitude, zoom = 16.0)
             )
         }
-        viewModelScope.launch { preferencesStore.saveLastCoordinate(latitude, longitude) }
+        scheduleLastCoordSave(latitude, longitude)
         _events.tryEmit(UiEvent.NavigateToMap)
 
         if (autoStart) {
             refreshSetupStatus()
-            if (localState.value.setupReadiness.isReadyToSpoof) {
-                MockSessionController.startStatic(context, latitude, longitude, label)
-                viewModelScope.launch {
-                    locationRepo.recordHistory(label, latitude, longitude, SimulationMode.STATIC)
-                }
+            val readiness = localState.value.setupReadiness
+            if (readiness.isReadyToSpoof) {
+                maybePromptNotificationPermission(readiness)
+                pendingHistory = PendingHistoryRecord(label, latitude, longitude, SimulationMode.STATIC)
+                MockSessionController.startStatic(context, latitude, longitude, label, altitudeMeters)
             } else {
                 localState.update { it.copy(showSetupSheet = true) }
             }
@@ -601,7 +650,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 selectedMode = SimulationMode.ROUTE,
                 draftWaypoints = points,
-                draftRouteSpeedKmh = route.speedKmh,
+                draftRouteSpeedKmh = clampSpeedKmh(route.speedKmh),
                 draftLoopMode = route.loopMode,
                 draftRouteName = route.name,
                 selectedLat = first.latitude,
@@ -614,18 +663,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         if (autoStart) {
             refreshSetupStatus()
-            if (localState.value.setupReadiness.isReadyToSpoof) {
+            val readiness = localState.value.setupReadiness
+            if (readiness.isReadyToSpoof) {
+                maybePromptNotificationPermission(readiness)
+                pendingHistory = PendingHistoryRecord(route.name, first.latitude, first.longitude, SimulationMode.ROUTE)
                 MockSessionController.startRoute(
                     context = context,
                     routeId = route.id,
                     routeName = route.name,
                     waypoints = points,
-                    speedKmh = route.speedKmh,
+                    speedKmh = clampSpeedKmh(route.speedKmh),
                     loopMode = route.loopMode
                 )
-                viewModelScope.launch {
-                    locationRepo.recordHistory(route.name, first.latitude, first.longitude, SimulationMode.ROUTE)
-                }
             } else {
                 localState.update { it.copy(showSetupSheet = true) }
             }
@@ -661,10 +710,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun maybePromptNotificationPermission(readiness: SetupReadiness) {
+        if (!readiness.hasNotificationPermission && !hasPromptedNotifications) {
+            hasPromptedNotifications = true
+            _events.tryEmit(UiEvent.RequestNotificationPermission)
+        }
+    }
+
+    // PERF-03 fix: debounce DataStore writes so rapid pans coalesce into a single disk write
+    private fun scheduleLastCoordSave(lat: Double, lng: Double) {
+        saveCoordJob?.cancel()
+        saveCoordJob = viewModelScope.launch {
+            delay(800L)
+            preferencesStore.saveLastCoordinate(lat, lng)
+        }
+    }
+
     private fun scheduleReverseGeocode(lat: Double, lng: Double) {
         reverseGeocodeJob?.cancel()
+        if (!uiState.value.settings.enableReverseGeocoding) {
+            localState.update {
+                it.copy(isReverseGeocoding = false, selectedLabel = GeoMath.formatCoord(lat, lng, 5))
+            }
+            return
+        }
         reverseGeocodeJob = viewModelScope.launch {
-            delay(750L)
+            delay(900L)
             localState.update { it.copy(isReverseGeocoding = true) }
             val resolved = geocodingRepo.reverseGeocode(lat, lng)
             localState.update {

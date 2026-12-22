@@ -86,12 +86,12 @@ fun RoutesScreen(
         ) {
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "Custom Routes",
+                text = stringResource(R.string.title_routes),
                 style = MaterialTheme.typography.headlineMedium,
                 color = TextPrimary
             )
             Text(
-                text = "Launch multi-point GPS paths for live movement simulation.",
+                text = stringResource(R.string.routes_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary
             )
@@ -144,7 +144,7 @@ fun RoutesScreen(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Create Route on Map")
+                        Text(stringResource(R.string.action_create_route_map))
                     }
                 }
             } else {
@@ -169,7 +169,7 @@ fun RoutesScreen(
             containerColor = SignalCyan,
             contentColor = TextOnAccent,
             icon = { Icon(Icons.Default.Add, contentDescription = null) },
-            text = { Text("New Route") },
+            text = { Text(stringResource(R.string.action_new_route)) },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(16.dp)
@@ -260,7 +260,7 @@ private fun RouteCard(
                 ) {
                     Icon(Icons.Default.Map, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Load on Map", color = TextPrimary)
+                    Text(stringResource(R.string.action_load_on_map), color = TextPrimary)
                 }
                 Button(
                     onClick = onLaunch,
@@ -275,7 +275,7 @@ private fun RouteCard(
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Start Live")
+                    Text(stringResource(R.string.action_start_live))
                 }
             }
         }

@@ -256,11 +256,11 @@ fun MapControlDock(
                 } else {
                     val ctaText = when (state.selectedMode) {
                         SimulationMode.STATIC -> stringResource(R.string.action_start_spoofing)
-                        SimulationMode.JOYSTICK -> "Start Joystick Live"
+                        SimulationMode.JOYSTICK -> stringResource(R.string.action_start_joystick)
                         SimulationMode.ROUTE -> if (state.draftWaypoints.size >= 2) {
-                            "Start Route (${state.draftWaypoints.size} stops)"
+                            stringResource(R.string.action_start_route_count, state.draftWaypoints.size)
                         } else {
-                            "Tap Map to Add Stops"
+                            stringResource(R.string.action_tap_map_stops)
                         }
                     }
                     val routeNeedsStops = state.selectedMode == SimulationMode.ROUTE && state.draftWaypoints.size < 2
@@ -366,7 +366,7 @@ private fun StaticDockContent(
                 color = SignalCyan
             )
             Text(
-                text = "Acc ±${"%.1f".format(accuracyMeters)}m • ${if (driftEnabled) "Natural drift ON" else "Exact lock"}",
+                text = "Acc ±${GeoMath.formatDecimal(accuracyMeters.toDouble(), 1)}m • ${if (driftEnabled) "Natural drift ON" else "Exact lock"}",
                 style = MonoTelemetrySmall,
                 color = TextSecondary
             )
@@ -423,7 +423,11 @@ private fun JoystickDockContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (isLive) "Live Speed: ${"%.1f".format(activeSpeed)} km/h" else "Target Speed: ${speedKmh.toInt()} km/h",
+                text = if (isLive) {
+                    "Live Speed: ${GeoMath.formatDecimal(activeSpeed.toDouble(), 1)} km/h"
+                } else {
+                    "Target Speed: ${speedKmh.toInt()} km/h"
+                },
                 style = MonoTelemetryMedium,
                 color = SignalCyan
             )
@@ -455,9 +459,12 @@ private fun JoystickDockContent(
         }
 
         Slider(
-            value = speedKmh,
+            value = speedKmh.coerceIn(
+                com.example.util.SimulationLimits.MIN_SPEED_KMH,
+                com.example.util.SimulationLimits.MAX_SPEED_KMH
+            ),
             onValueChange = onSpeedChanged,
-            valueRange = 2f..100f,
+            valueRange = com.example.util.SimulationLimits.MIN_SPEED_KMH..com.example.util.SimulationLimits.MAX_SPEED_KMH,
             colors = SliderDefaults.colors(
                 thumbColor = SignalCyan,
                 activeTrackColor = SignalCyan,
@@ -516,7 +523,7 @@ private fun RouteDockContent(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Undo,
-                        contentDescription = "Undo last waypoint",
+                        contentDescription = stringResource(R.string.action_undo),
                         tint = if (waypointCount > 0) TextPrimary else TextSecondary.copy(alpha = 0.4f),
                         modifier = Modifier.size(20.dp)
                     )
@@ -528,7 +535,7 @@ private fun RouteDockContent(
                 ) {
                     Icon(
                         imageVector = Icons.Default.DeleteSweep,
-                        contentDescription = "Clear route",
+                        contentDescription = stringResource(R.string.action_clear),
                         tint = if (waypointCount > 0) AlertCoral else TextSecondary.copy(alpha = 0.4f),
                         modifier = Modifier.size(20.dp)
                     )
@@ -585,9 +592,12 @@ private fun RouteDockContent(
                 }
             }
             Slider(
-                value = speedKmh,
+                value = speedKmh.coerceIn(
+                    com.example.util.SimulationLimits.MIN_SPEED_KMH,
+                    com.example.util.SimulationLimits.MAX_SPEED_KMH
+                ),
                 onValueChange = onSpeedChanged,
-                valueRange = 2f..120f,
+                valueRange = com.example.util.SimulationLimits.MIN_SPEED_KMH..com.example.util.SimulationLimits.MAX_SPEED_KMH,
                 colors = SliderDefaults.colors(
                     thumbColor = SignalCyan,
                     activeTrackColor = SignalCyan,

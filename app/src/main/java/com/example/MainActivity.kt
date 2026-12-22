@@ -170,6 +170,11 @@ private fun PinShiftRoot(
                         restoreState = true
                     }
                 }
+                UiEvent.RequestNotificationPermission -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
             }
         }
     }
@@ -299,7 +304,12 @@ private fun PinShiftRoot(
                         composable(ROUTE_SETTINGS) {
                             SettingsScreen(
                                 state = state,
-                                viewModel = viewModel
+                                viewModel = viewModel,
+                                onRequestNotifications = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                }
                             )
                         }
                     }
@@ -331,13 +341,17 @@ private fun PinShiftRoot(
         )
     }
 
-    // Save Favorite Location Dialog
+    // Save or Edit Favorite Location Dialog
     if (state.showSaveLocationDialog) {
+        val editing = state.editingLocation
         SaveLocationDialog(
-            initialName = state.selectedLabel,
-            latitude = state.selectedLat,
-            longitude = state.selectedLng,
-            onConfirm = viewModel::saveCurrentLocation,
+            dialogTitle = stringResource(if (editing != null) R.string.edit_location_title else R.string.save_location_title),
+            initialName = editing?.name ?: state.selectedLabel,
+            initialCategory = editing?.category ?: com.example.data.model.LocationCategory.FAVORITE,
+            initialAltitude = editing?.altitude ?: state.settings.altitudeMeters,
+            latitude = editing?.latitude ?: state.selectedLat,
+            longitude = editing?.longitude ?: state.selectedLng,
+            onConfirm = viewModel::saveOrUpdateLocation,
             onDismiss = { viewModel.setSaveLocationDialogVisible(false) }
         )
     }

@@ -106,7 +106,7 @@ fun SetupChecklistSheet(
                 title = stringResource(R.string.setup_mock_title),
                 description = stringResource(R.string.setup_mock_desc),
                 isDone = readiness.isMockLocationAppSelected,
-                actionLabel = "Open",
+                actionLabel = stringResource(R.string.action_open),
                 onAction = onOpenDeveloperOptions,
                 testTag = "setup_open_dev_options"
             )
@@ -165,7 +165,7 @@ fun SetupChecklistSheet(
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.dp, HairlineBorder)
                 ) {
-                    Text("Re-check", color = TextPrimary)
+                    Text(stringResource(R.string.action_recheck), color = TextPrimary)
                 }
                 Button(
                     onClick = onDismiss,
@@ -179,7 +179,10 @@ fun SetupChecklistSheet(
                         contentColor = TextOnAccent
                     )
                 ) {
-                    Text(if (readiness.isReadyToSpoof) "All Set" else stringResource(R.string.action_done))
+                    Text(
+                        if (readiness.isReadyToSpoof) stringResource(R.string.action_all_set)
+                        else stringResource(R.string.action_done)
+                    )
                 }
             }
         }

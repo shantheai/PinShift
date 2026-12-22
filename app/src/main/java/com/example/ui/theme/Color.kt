@@ -14,7 +14,6 @@ val HairlineBorderBright = Color(0xFF334356)
 // Signal Accents
 val SignalCyan = Color(0xFF00E5FF)
 val SignalCyanContainer = Color(0xFF06333D)
-val SignalCyanMuted = Color(0xFF00B8D4)
 
 val RadarEmerald = Color(0xFF00E676)
 val RadarEmeraldContainer = Color(0xFF083521)
@@ -28,5 +27,4 @@ val AlertCoralContainer = Color(0xFF3D1416)
 // Text Hierarchy
 val TextPrimary = Color(0xFFEEF4FA)
 val TextSecondary = Color(0xFF8FA0B2)
-val TextTertiary = Color(0xFF607184)
 val TextOnAccent = Color(0xFF041016)

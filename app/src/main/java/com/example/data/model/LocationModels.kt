@@ -1,5 +1,7 @@
 package com.example.data.model
 
+import com.example.util.SimulationLimits
+
 enum class SimulationMode(val label: String) {
     STATIC("Static"),
     JOYSTICK("Joystick"),
@@ -37,6 +39,11 @@ data class LatLngPoint(
     val longitude: Double
 )
 
+data class JoystickVector(
+    val headingDeg: Float = 0f,
+    val intensity: Float = 0f
+)
+
 data class SavedLocation(
     val id: Long = 0,
     val name: String,
@@ -44,7 +51,7 @@ data class SavedLocation(
     val latitude: Double,
     val longitude: Double,
     val category: LocationCategory = LocationCategory.FAVORITE,
-    val altitude: Double = 12.0,
+    val altitude: Double = 15.0,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -80,7 +87,8 @@ data class SimulationSettings(
     val altitudeMeters: Double = 15.0,
     val enableDrift: Boolean = true,
     val driftRadiusMeters: Float = 2.5f,
-    val defaultSpeedKmh: Float = 12f
+    val defaultSpeedKmh: Float = 12f,
+    val enableReverseGeocoding: Boolean = true
 )
 
 data class LiveSessionState(
@@ -88,12 +96,11 @@ data class LiveSessionState(
     val mode: SimulationMode = SimulationMode.STATIC,
     val currentLat: Double = 40.7580,
     val currentLng: Double = -73.9855,
-    val anchorLat: Double = 40.7580,
-    val anchorLng: Double = -73.9855,
     val label: String = "Times Square, New York",
     val bearing: Float = 0f,
     val speedKmh: Float = 0f,
     val accuracyMeters: Float = 4.5f,
+    val altitudeMeters: Double = 15.0,
     val activeRouteId: Long? = null,
     val activeRouteName: String = "",
     val routeWaypoints: List<LatLngPoint> = emptyList(),
@@ -125,3 +132,6 @@ data class SetupReadiness(
     val isReadyToSpoof: Boolean
         get() = hasLocationPermission && isMockLocationAppSelected
 }
+
+fun clampSpeedKmh(value: Float): Float =
+    value.coerceIn(SimulationLimits.MIN_SPEED_KMH, SimulationLimits.MAX_SPEED_KMH)

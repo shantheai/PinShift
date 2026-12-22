@@ -1,26 +1,42 @@
 <resources>
     <string name="app_name">PinShift</string>
 
-    <!-- Navigation -->
+    <!-- Navigation & Screen Titles -->
     <string name="nav_map">Map</string>
     <string name="nav_saved">Saved</string>
     <string name="nav_routes">Routes</string>
     <string name="nav_settings">Settings</string>
+    <string name="title_saved_vault">Saved Vault</string>
+    <string name="title_routes">Custom Routes</string>
+    <string name="routes_subtitle">Launch multi-point GPS paths for live movement simulation.</string>
+    <string name="title_settings">Settings</string>
 
     <!-- Common Actions -->
     <string name="action_start_spoofing">Start Spoofing</string>
+    <string name="action_start_joystick">Start Joystick Live</string>
+    <string name="action_start_route_count">Start Route (%1$d stops)</string>
+    <string name="action_tap_map_stops">Tap Map to Add Stops</string>
     <string name="action_stop_spoofing">Stop Spoofing</string>
+    <string name="action_turn_off">Turn Off</string>
     <string name="action_pause">Pause</string>
     <string name="action_resume">Resume</string>
     <string name="action_save">Save</string>
+    <string name="action_edit">Edit</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_delete">Delete</string>
     <string name="action_undo">Undo</string>
     <string name="action_copy_coords">Copy coordinates</string>
-    <string name="action_open_dev_options">Open Developer Options</string>
+    <string name="action_open_dev_options">Dev Options</string>
     <string name="action_grant_permission">Grant</string>
     <string name="action_done">Done</string>
     <string name="action_clear">Clear</string>
+    <string name="action_open">Open</string>
+    <string name="action_recheck">Re-check</string>
+    <string name="action_all_set">All Set</string>
+    <string name="action_create_route_map">Create Route on Map</string>
+    <string name="action_new_route">New Route</string>
+    <string name="action_load_on_map">Load on Map</string>
+    <string name="action_start_live">Start Live</string>
 
     <!-- Map & Search -->
     <string name="search_hint">Search place, address, or lat, lng</string>
@@ -30,7 +46,7 @@
     <string name="status_active">ACTIVE</string>
     <string name="status_paused">PAUSED</string>
     <string name="status_ready">READY</string>
-    <string name="status_setup_needed">Setup Needed</string>
+    <string name="status_setup_needed">Setup needed — tap to enable</string>
 
     <!-- Setup Checklist -->
     <string name="setup_title">System Setup Checklist</string>
@@ -39,19 +55,23 @@
     <string name="setup_location_desc">Required to run the Android foreground location service.</string>
     <string name="setup_mock_title">Select Mock Location App</string>
     <string name="setup_mock_desc">In Developer Options, choose PinShift under \"Select mock location app\".</string>
-    <string name="setup_notif_title">Notifications (Optional)</string>
-    <string name="setup_notif_desc">Shows live controls (Pause / Stop) while using other apps.</string>
+    <string name="setup_notif_title">Notification Panel Controls</string>
+    <string name="setup_notif_desc">Shows a silent card inside your pull-down notification panel with Pause and Turn Off buttons.</string>
     <string name="setup_compatibility_note">Android automatically flags simulated fixes as mock locations. Some apps may detect or ignore mocked coordinates.</string>
 
     <!-- Notifications -->
-    <string name="notif_channel_name">Live Location Simulation</string>
-    <string name="notif_channel_desc">Persistent controls and telemetry while PinShift is broadcasting a simulated location.</string>
+    <string name="notif_channel_name">Silent Panel Control</string>
+    <string name="notif_channel_desc">Silent pull-down notification panel control with Pause and Turn Off actions while PinShift is active.</string>
     <string name="notif_title_active">PinShift Active (%1$s)</string>
     <string name="notif_title_paused">PinShift Paused (%1$s)</string>
 
     <!-- Dialogs & Empty States -->
     <string name="save_location_title">Save Location</string>
+    <string name="edit_location_title">Edit Favorite</string>
+    <string name="label_location_name">Location label</string>
+    <string name="label_altitude_meters">Altitude (meters)</string>
     <string name="save_route_title">Save Custom Route</string>
+    <string name="label_route_name">Route name</string>
     <string name="empty_favorites_title">No Saved Favorites Yet</string>
     <string name="empty_favorites_desc">Pin any spot on the map and tap the bookmark icon to save it for instant teleporting.</string>
     <string name="empty_history_title">No History Yet</string>
@@ -70,5 +90,4 @@
     <string name="cd_joystick">Virtual movement joystick</string>
     <string name="cd_setup_status">System setup status</string>
     <string name="cd_share_location">Share coordinates</string>
-    <string name="cd_route_waypoint">Waypoint marker</string>
 </resources>

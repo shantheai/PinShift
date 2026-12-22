@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -24,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.LocationCategory
@@ -41,20 +43,24 @@ import com.example.util.GeoMath
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SaveLocationDialog(
+    dialogTitle: String,
     initialName: String,
+    initialCategory: LocationCategory = LocationCategory.FAVORITE,
+    initialAltitude: Double = 15.0,
     latitude: Double,
     longitude: Double,
-    onConfirm: (name: String, category: LocationCategory) -> Unit,
+    onConfirm: (name: String, category: LocationCategory, altitudeMeters: Double) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var name by remember { mutableStateOf(initialName) }
-    var selectedCategory by remember { mutableStateOf(LocationCategory.FAVORITE) }
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    var selectedCategory by remember(initialCategory) { mutableStateOf(initialCategory) }
+    var altitudeText by remember(initialAltitude) { mutableStateOf(initialAltitude.toInt().toString()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceElevated,
         title = {
-            Text(stringResource(R.string.save_location_title), style = MaterialTheme.typography.titleLarge)
+            Text(dialogTitle, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -66,11 +72,27 @@ fun SaveLocationDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Location label") },
+                    label = { Text(stringResource(R.string.label_location_name)) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("save_location_name_input"),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = SignalCyan,
+                        unfocusedBorderColor = HairlineBorder,
+                        focusedLabelColor = SignalCyan,
+                        unfocusedLabelColor = TextSecondary
+                    )
+                )
+                OutlinedTextField(
+                    value = altitudeText,
+                    onValueChange = { altitudeText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text(stringResource(R.string.label_altitude_meters)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("save_location_altitude_input"),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = SignalCyan,
                         unfocusedBorderColor = HairlineBorder,
@@ -98,7 +120,10 @@ fun SaveLocationDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(name, selectedCategory) },
+                onClick = {
+                    val alt = altitudeText.toDoubleOrNull() ?: initialAltitude
+                    onConfirm(name, selectedCategory, alt)
+                },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = SignalCyan,
                     contentColor = TextOnAccent
@@ -131,7 +156,7 @@ fun SaveRouteDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceElevated,
         title = {
-            Text(stringResource(R.string.save_route_title), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.save_route_title), style = MaterialTheme.typography.titleLarge, color = TextPrimary)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -143,7 +168,7 @@ fun SaveRouteDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Route name") },
+                    label = { Text(stringResource(R.string.label_route_name)) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
