@@ -18,7 +18,7 @@
     <!-- System mock location provider permission (granted via Developer Options) -->
     <uses-permission
         android:name="android.permission.ACCESS_MOCK_LOCATION"
-        tools:ignore="ProtectedPermissions" />
+        tools:ignore="ProtectedPermissions,MockLocation" />
 
     <application
         android:name=".PinShiftApp"
