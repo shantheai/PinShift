@@ -2,6 +2,8 @@ package com.example.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
@@ -28,9 +30,7 @@ import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.events.MapListener
 import org.osmdroid.events.ScrollEvent
 import org.osmdroid.events.ZoomEvent
-import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
-import org.osmdroid.tileprovider.tilesource.XYTileSource
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
@@ -51,20 +51,26 @@ class OsmMapHandle {
     }
 }
 
-private val CartoDarkMatterTileSource: OnlineTileSourceBase = XYTileSource(
-    "CartoDarkMatter",
-    1,
-    19,
-    256,
-    ".png",
-    arrayOf(
-        "https://a.basemaps.cartocdn.com/dark_all/",
-        "https://b.basemaps.cartocdn.com/dark_all/",
-        "https://c.basemaps.cartocdn.com/dark_all/",
-        "https://d.basemaps.cartocdn.com/dark_all/"
-    ),
-    "© OpenStreetMap contributors © CARTO"
-)
+private fun createObsidianCyanFilter(): ColorMatrixColorFilter {
+    // Partially desaturate OSM colors so highways don't invert to harsh green/magenta
+    // while retaining a subtle cool tint on water bodies.
+    val desaturate = ColorMatrix().apply { setSaturation(0.28f) }
+    // Invert and shift into deep obsidian slate (~#0F1722) with cool slate-cyan roads and ice-cyan labels.
+    val obsidianCyan = ColorMatrix(
+        floatArrayOf(
+            -0.78f, 0f, 0f, 0f, 202f,
+            0f, -0.93f, 0f, 0f, 245f,
+            0f, 0f, -0.98f, 0f, 266f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+    obsidianCyan.preConcat(desaturate)
+    return ColorMatrixColorFilter(obsidianCyan)
+}
+
+private val StandardOsmBackground = android.graphics.Color.rgb(242, 239, 233)
+private val DarkGridLineColor = android.graphics.Color.rgb(24, 35, 48)
+private val StandardGridLineColor = android.graphics.Color.rgb(220, 216, 208)
 
 @Composable
 fun OsmMapView(
@@ -82,17 +88,22 @@ fun OsmMapView(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    val darkTileFilter = remember { createObsidianCyanFilter() }
+
     val mapView = remember {
         MapView(context).apply {
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             minZoomLevel = 3.0
             maxZoomLevel = 19.0
-            setTileSource(
-                if (mapStyle == MapTileStyle.DARK) CartoDarkMatterTileSource
-                else TileSourceFactory.MAPNIK
-            )
-            setBackgroundColor(VoidBlack.toArgb())
+            setTileSource(TileSourceFactory.MAPNIK)
+            val isDark = mapStyle == MapTileStyle.DARK
+            overlayManager.tilesOverlay.setColorFilter(if (isDark) darkTileFilter else null)
+            overlayManager.tilesOverlay.loadingBackgroundColor =
+                if (isDark) VoidBlack.toArgb() else StandardOsmBackground
+            overlayManager.tilesOverlay.loadingLineColor =
+                if (isDark) DarkGridLineColor else StandardGridLineColor
+            setBackgroundColor(if (isDark) VoidBlack.toArgb() else StandardOsmBackground)
             controller.setZoom(15.0)
             controller.setCenter(GeoPoint(40.7580, -73.9855))
         }
@@ -159,17 +170,16 @@ fun OsmMapView(
         }
     }
 
-    // Switch map tile style
+    // Toggle dark obsidian-cyan filter on shared keyless OSM tilesOverlay
     LaunchedEffect(mapStyle) {
-        val desired = if (mapStyle == MapTileStyle.DARK) {
-            CartoDarkMatterTileSource
-        } else {
-            TileSourceFactory.MAPNIK
-        }
-        if (mapView.tileProvider.tileSource.name() != desired.name()) {
-            mapView.setTileSource(desired)
-            mapView.invalidate()
-        }
+        val isDark = mapStyle == MapTileStyle.DARK
+        mapView.overlayManager.tilesOverlay.setColorFilter(if (isDark) darkTileFilter else null)
+        mapView.overlayManager.tilesOverlay.loadingBackgroundColor =
+            if (isDark) VoidBlack.toArgb() else StandardOsmBackground
+        mapView.overlayManager.tilesOverlay.loadingLineColor =
+            if (isDark) DarkGridLineColor else StandardGridLineColor
+        mapView.setBackgroundColor(if (isDark) VoidBlack.toArgb() else StandardOsmBackground)
+        mapView.invalidate()
     }
 
     // Execute programmatic camera requests
