@@ -1,0 +1,241 @@
+package com.example.service
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.location.Criteria
+import android.location.Location
+import android.location.LocationManager
+import android.location.provider.ProviderProperties
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.tasks.Task
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+sealed class InjectionResult {
+    data object Success : InjectionResult()
+    data class Error(val message: String, val isSecurityError: Boolean = false) : InjectionResult()
+}
+
+class MockLocationInjector(private val context: Context) {
+
+    private val locationManager =
+        context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    private val fusedClient: FusedLocationProviderClient =
+        LocationServices.getFusedLocationProviderClient(context)
+
+    private val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+    private val registeredProviders = mutableSetOf<String>()
+    private var fusedMockActive = false
+
+    @SuppressLint("MissingPermission")
+    suspend fun initialize(): InjectionResult {
+        var anyLocationManagerSuccess = false
+        var lastSecurityError: String? = null
+
+        for (provider in providers) {
+            try {
+                try {
+                    locationManager.removeTestProvider(provider)
+                } catch (_: IllegalArgumentException) {
+                    // Provider was not registered yet
+                } catch (_: SecurityException) {
+                    // Handled below
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val properties = ProviderProperties.Builder()
+                        .setHasAltitudeSupport(true)
+                        .setHasSpeedSupport(true)
+                        .setHasBearingSupport(true)
+                        .setPowerUsage(ProviderProperties.POWER_USAGE_LOW)
+                        .setAccuracy(ProviderProperties.ACCURACY_FINE)
+                        .build()
+                    locationManager.addTestProvider(provider, properties)
+                } else {
+                    @Suppress("DEPRECATION")
+                    locationManager.addTestProvider(
+                        provider,
+                        false, // requiresNetwork
+                        false, // requiresSatellite
+                        false, // requiresCell
+                        false, // hasMonetaryCost
+                        true,  // supportsAltitude
+                        true,  // supportsSpeed
+                        true,  // supportsBearing
+                        Criteria.POWER_LOW,
+                        Criteria.ACCURACY_FINE
+                    )
+                }
+                locationManager.setTestProviderEnabled(provider, true)
+                registeredProviders.add(provider)
+                anyLocationManagerSuccess = true
+            } catch (se: SecurityException) {
+                Log.w(TAG, "Mock permission missing for $provider", se)
+                lastSecurityError = "Select PinShift as your Mock location app in Developer Options."
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed adding test provider $provider", e)
+            }
+        }
+
+        try {
+            fusedClient.setMockMode(true).awaitTask()
+            fusedMockActive = true
+        } catch (se: SecurityException) {
+            Log.w(TAG, "FusedLocationProvider mock mode rejected", se)
+            if (lastSecurityError == null) {
+                lastSecurityError = "Select PinShift as your Mock location app in Developer Options."
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "FusedLocationProvider unavailable or failed to enter mock mode", e)
+        }
+
+        return if (anyLocationManagerSuccess || fusedMockActive) {
+            InjectionResult.Success
+        } else {
+            InjectionResult.Error(
+                message = lastSecurityError
+                    ?: "Could not activate mock location providers. Check Developer Options.",
+                isSecurityError = true
+            )
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    suspend fun pushLocation(
+        latitude: Double,
+        longitude: Double,
+        altitudeMeters: Double,
+        accuracyMeters: Float,
+        bearingDeg: Float,
+        speedMetersPerSec: Float
+    ): InjectionResult {
+        val nowMs = System.currentTimeMillis()
+        val elapsedNanos = SystemClock.elapsedRealtimeNanos()
+        var pushedAny = false
+        var securityError: String? = null
+
+        for (provider in registeredProviders.toList()) {
+            try {
+                val loc = buildLocation(
+                    provider = provider,
+                    latitude = latitude,
+                    longitude = longitude,
+                    altitudeMeters = altitudeMeters,
+                    accuracyMeters = accuracyMeters,
+                    bearingDeg = bearingDeg,
+                    speedMetersPerSec = speedMetersPerSec,
+                    nowMs = nowMs,
+                    elapsedNanos = elapsedNanos
+                )
+                locationManager.setTestProviderLocation(provider, loc)
+                pushedAny = true
+            } catch (se: SecurityException) {
+                securityError = "Mock location permission was revoked in Developer Options."
+                Log.w(TAG, "Lost mock permission on $provider", se)
+            } catch (e: Exception) {
+                Log.w(TAG, "Error pushing mock location to $provider", e)
+            }
+        }
+
+        if (fusedMockActive) {
+            try {
+                val fusedLoc = buildLocation(
+                    provider = LocationManager.GPS_PROVIDER,
+                    latitude = latitude,
+                    longitude = longitude,
+                    altitudeMeters = altitudeMeters,
+                    accuracyMeters = accuracyMeters,
+                    bearingDeg = bearingDeg,
+                    speedMetersPerSec = speedMetersPerSec,
+                    nowMs = nowMs,
+                    elapsedNanos = elapsedNanos
+                )
+                fusedClient.setMockLocation(fusedLoc).awaitTask()
+                pushedAny = true
+            } catch (se: SecurityException) {
+                securityError = "Mock location permission was revoked in Developer Options."
+                Log.w(TAG, "Lost fused mock permission", se)
+            } catch (e: Exception) {
+                Log.w(TAG, "Error pushing mock location to FusedLocationProvider", e)
+            }
+        }
+
+        return when {
+            pushedAny -> InjectionResult.Success
+            securityError != null -> InjectionResult.Error(securityError, isSecurityError = true)
+            else -> InjectionResult.Error("No active mock location provider available.")
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun shutdown() {
+        for (provider in registeredProviders.toList()) {
+            try {
+                locationManager.setTestProviderEnabled(provider, false)
+            } catch (_: Exception) {
+            }
+            try {
+                locationManager.removeTestProvider(provider)
+            } catch (_: Exception) {
+            }
+        }
+        registeredProviders.clear()
+
+        if (fusedMockActive) {
+            try {
+                fusedClient.setMockMode(false)
+            } catch (_: Exception) {
+            }
+            fusedMockActive = false
+        }
+    }
+
+    private fun buildLocation(
+        provider: String,
+        latitude: Double,
+        longitude: Double,
+        altitudeMeters: Double,
+        accuracyMeters: Float,
+        bearingDeg: Float,
+        speedMetersPerSec: Float,
+        nowMs: Long,
+        elapsedNanos: Long
+    ): Location {
+        return Location(provider).apply {
+            this.latitude = latitude
+            this.longitude = longitude
+            this.altitude = altitudeMeters
+            this.accuracy = accuracyMeters.coerceAtLeast(1f)
+            this.bearing = ((bearingDeg % 360f) + 360f) % 360f
+            this.speed = speedMetersPerSec.coerceAtLeast(0f)
+            this.time = nowMs
+            this.elapsedRealtimeNanos = elapsedNanos
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                this.verticalAccuracyMeters = (accuracyMeters * 1.4f).coerceAtLeast(1.5f)
+                this.speedAccuracyMetersPerSecond = 0.5f
+                this.bearingAccuracyDegrees = 3.0f
+            }
+        }
+    }
+
+    private suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { cont ->
+        addOnSuccessListener { result ->
+            if (cont.isActive) cont.resume(result)
+        }
+        addOnFailureListener { exc ->
+            if (cont.isActive) cont.resumeWithException(exc)
+        }
+        addOnCanceledListener {
+            if (cont.isActive) cont.cancel()
+        }
+    }
+
+    companion object {
+        private const val TAG = "MockLocationInjector"
+    }
+}

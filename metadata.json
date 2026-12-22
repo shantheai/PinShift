@@ -1,0 +1,6 @@
+{
+  "name": "PinShift",
+  "description": "Dark map-first GPS location simulator supporting static pins with drift, joystick steering, and multi-point route playback.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

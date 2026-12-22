@@ -1,0 +1,678 @@
+package com.example.ui
+
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.PinShiftApp
+import com.example.data.model.HistoryEntry
+import com.example.data.model.LatLngPoint
+import com.example.data.model.LiveSessionState
+import com.example.data.model.LocationCategory
+import com.example.data.model.LoopMode
+import com.example.data.model.MapTileStyle
+import com.example.data.model.SavedLocation
+import com.example.data.model.SavedRoute
+import com.example.data.model.SearchResult
+import com.example.data.model.SessionStatus
+import com.example.data.model.SetupReadiness
+import com.example.data.model.SimulationMode
+import com.example.data.model.SimulationSettings
+import com.example.service.MockSessionController
+import com.example.service.SetupChecker
+import com.example.util.GeoMath
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class MapCameraRequest(
+    val latitude: Double,
+    val longitude: Double,
+    val zoom: Double? = null,
+    val token: Long = System.nanoTime()
+)
+
+data class MainUiState(
+    val selectedLat: Double = 40.7580,
+    val selectedLng: Double = -73.9855,
+    val selectedLabel: String = "Times Square, New York",
+    val isReverseGeocoding: Boolean = false,
+    val selectedMode: SimulationMode = SimulationMode.STATIC,
+    val joystickSpeedKmh: Float = 12f,
+    val draftWaypoints: List<LatLngPoint> = emptyList(),
+    val draftRouteSpeedKmh: Float = 18f,
+    val draftLoopMode: LoopMode = LoopMode.LOOP,
+    val draftRouteName: String = "",
+    val searchQuery: String = "",
+    val searchResults: List<SearchResult> = emptyList(),
+    val isSearching: Boolean = false,
+    val searchError: String? = null,
+    val setupReadiness: SetupReadiness = SetupReadiness(),
+    val showSetupSheet: Boolean = false,
+    val showSaveLocationDialog: Boolean = false,
+    val showSaveRouteDialog: Boolean = false,
+    val cameraRequest: MapCameraRequest? = null,
+    val savedLocations: List<SavedLocation> = emptyList(),
+    val historyEntries: List<HistoryEntry> = emptyList(),
+    val savedRoutes: List<SavedRoute> = emptyList(),
+    val settings: SimulationSettings = SimulationSettings(),
+    val liveSession: LiveSessionState = LiveSessionState()
+) {
+    val draftRouteDistanceMeters: Double
+        get() = GeoMath.totalDistanceMeters(draftWaypoints)
+}
+
+sealed interface UiEvent {
+    data class ShowMessage(val message: String, val undoAction: (() -> Unit)? = null) : UiEvent
+    data object NavigateToMap : UiEvent
+}
+
+private data class LocalScreenState(
+    val selectedLat: Double = 40.7580,
+    val selectedLng: Double = -73.9855,
+    val selectedLabel: String = "Times Square, New York",
+    val isReverseGeocoding: Boolean = false,
+    val selectedMode: SimulationMode = SimulationMode.STATIC,
+    val joystickSpeedKmh: Float = 12f,
+    val draftWaypoints: List<LatLngPoint> = emptyList(),
+    val draftRouteSpeedKmh: Float = 18f,
+    val draftLoopMode: LoopMode = LoopMode.LOOP,
+    val draftRouteName: String = "",
+    val searchQuery: String = "",
+    val searchResults: List<SearchResult> = emptyList(),
+    val isSearching: Boolean = false,
+    val searchError: String? = null,
+    val setupReadiness: SetupReadiness = SetupReadiness(),
+    val showSetupSheet: Boolean = false,
+    val showSaveLocationDialog: Boolean = false,
+    val showSaveRouteDialog: Boolean = false,
+    val cameraRequest: MapCameraRequest? = null
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as PinShiftApp
+    private val locationRepo = app.locationRepository
+    private val preferencesStore = app.preferencesStore
+    private val geocodingRepo = app.geocodingRepository
+
+    private val localState = MutableStateFlow(
+        LocalScreenState(setupReadiness = SetupChecker.check(application))
+    )
+
+    private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
+    val events: SharedFlow<UiEvent> = _events.asSharedFlow()
+
+    private var searchJob: Job? = null
+    private var reverseGeocodeJob: Job? = null
+
+    val uiState: StateFlow<MainUiState> = combine(
+        localState,
+        locationRepo.savedLocations,
+        locationRepo.historyEntries,
+        locationRepo.savedRoutes,
+        preferencesStore.settingsFlow,
+        MockSessionController.sessionState
+    ) { values ->
+        val local = values[0] as LocalScreenState
+        @Suppress("UNCHECKED_CAST")
+        val saved = values[1] as List<SavedLocation>
+        @Suppress("UNCHECKED_CAST")
+        val history = values[2] as List<HistoryEntry>
+        @Suppress("UNCHECKED_CAST")
+        val routes = values[3] as List<SavedRoute>
+        val settings = values[4] as SimulationSettings
+        val live = values[5] as LiveSessionState
+
+        MainUiState(
+            selectedLat = local.selectedLat,
+            selectedLng = local.selectedLng,
+            selectedLabel = local.selectedLabel,
+            isReverseGeocoding = local.isReverseGeocoding,
+            selectedMode = local.selectedMode,
+            joystickSpeedKmh = local.joystickSpeedKmh,
+            draftWaypoints = local.draftWaypoints,
+            draftRouteSpeedKmh = local.draftRouteSpeedKmh,
+            draftLoopMode = local.draftLoopMode,
+            draftRouteName = local.draftRouteName,
+            searchQuery = local.searchQuery,
+            searchResults = local.searchResults,
+            isSearching = local.isSearching,
+            searchError = local.searchError,
+            setupReadiness = local.setupReadiness,
+            showSetupSheet = local.showSetupSheet,
+            showSaveLocationDialog = local.showSaveLocationDialog,
+            showSaveRouteDialog = local.showSaveRouteDialog,
+            cameraRequest = local.cameraRequest,
+            savedLocations = saved,
+            historyEntries = history,
+            savedRoutes = routes,
+            settings = settings,
+            liveSession = live
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = MainUiState(setupReadiness = SetupChecker.check(application))
+    )
+
+    init {
+        viewModelScope.launch {
+            val (lat, lng) = preferencesStore.lastCoordinateFlow.first()
+            val settings = preferencesStore.settingsFlow.first()
+            localState.update {
+                it.copy(
+                    selectedLat = lat,
+                    selectedLng = lng,
+                    joystickSpeedKmh = settings.defaultSpeedKmh,
+                    cameraRequest = MapCameraRequest(lat, lng, zoom = 15.0)
+                )
+            }
+            MockSessionController.configuredSpeedKmh = settings.defaultSpeedKmh
+            scheduleReverseGeocode(lat, lng)
+        }
+    }
+
+    fun refreshSetupStatus() {
+        val status = SetupChecker.check(app)
+        localState.update { it.copy(setupReadiness = status) }
+    }
+
+    fun setSetupSheetVisible(visible: Boolean) {
+        if (visible) refreshSetupStatus()
+        localState.update { it.copy(showSetupSheet = visible) }
+    }
+
+    fun setSaveLocationDialogVisible(visible: Boolean) {
+        localState.update { it.copy(showSaveLocationDialog = visible) }
+    }
+
+    fun setSaveRouteDialogVisible(visible: Boolean) {
+        localState.update { it.copy(showSaveRouteDialog = visible) }
+    }
+
+    fun selectMode(mode: SimulationMode) {
+        localState.update { it.copy(selectedMode = mode) }
+        val live = MockSessionController.sessionState.value
+        if (live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED) {
+            if (mode == SimulationMode.STATIC || mode == SimulationMode.JOYSTICK) {
+                MockSessionController.switchModeWhileActive(app, mode)
+            }
+        }
+    }
+
+    fun onMapTargetChanged(lat: Double, lng: Double, fromUserPan: Boolean) {
+        val current = localState.value
+        val dist = GeoMath.haversineMeters(current.selectedLat, current.selectedLng, lat, lng)
+        if (dist < 1.5) return
+
+        localState.update {
+            it.copy(
+                selectedLat = lat,
+                selectedLng = lng,
+                selectedLabel = if (fromUserPan) GeoMath.formatCoord(lat, lng, 5) else it.selectedLabel
+            )
+        }
+        viewModelScope.launch {
+            preferencesStore.saveLastCoordinate(lat, lng)
+        }
+        scheduleReverseGeocode(lat, lng)
+    }
+
+    fun onMapTapped(lat: Double, lng: Double) {
+        val current = localState.value
+        if (current.selectedMode == SimulationMode.ROUTE) {
+            appendDraftWaypoint(LatLngPoint(lat, lng))
+        } else {
+            localState.update {
+                it.copy(
+                    selectedLat = lat,
+                    selectedLng = lng,
+                    cameraRequest = MapCameraRequest(lat, lng)
+                )
+            }
+            scheduleReverseGeocode(lat, lng)
+            viewModelScope.launch {
+                preferencesStore.saveLastCoordinate(lat, lng)
+            }
+        }
+    }
+
+    fun onCameraRequestHandled() {
+        localState.update { it.copy(cameraRequest = null) }
+    }
+
+    fun onSearchQueryChanged(query: String) {
+        localState.update { it.copy(searchQuery = query, searchError = null) }
+        searchJob?.cancel()
+        if (query.trim().length < 2) {
+            localState.update { it.copy(searchResults = emptyList(), isSearching = false) }
+            return
+        }
+        searchJob = viewModelScope.launch {
+            delay(450L)
+            localState.update { it.copy(isSearching = true, searchError = null) }
+            val result = geocodingRepo.search(query)
+            result.fold(
+                onSuccess = { list ->
+                    localState.update {
+                        it.copy(
+                            searchResults = list,
+                            isSearching = false,
+                            searchError = if (list.isEmpty()) "No matching places found" else null
+                        )
+                    }
+                },
+                onFailure = {
+                    localState.update {
+                        it.copy(
+                            searchResults = emptyList(),
+                            isSearching = false,
+                            searchError = "Search unavailable. Try entering lat, lng directly."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun selectSearchResult(item: SearchResult) {
+        searchJob?.cancel()
+        localState.update {
+            it.copy(
+                selectedLat = item.latitude,
+                selectedLng = item.longitude,
+                selectedLabel = item.shortTitle,
+                searchQuery = "",
+                searchResults = emptyList(),
+                isSearching = false,
+                searchError = null,
+                cameraRequest = MapCameraRequest(item.latitude, item.longitude, zoom = 16.0)
+            )
+        }
+        viewModelScope.launch {
+            preferencesStore.saveLastCoordinate(item.latitude, item.longitude)
+        }
+    }
+
+    fun clearSearch() {
+        searchJob?.cancel()
+        localState.update {
+            it.copy(searchQuery = "", searchResults = emptyList(), isSearching = false, searchError = null)
+        }
+    }
+
+    // Joystick Controls
+    fun updateJoystickSpeed(speedKmh: Float) {
+        val clamped = speedKmh.coerceIn(2f, 100f)
+        localState.update { it.copy(joystickSpeedKmh = clamped) }
+        MockSessionController.updateSpeed(clamped)
+    }
+
+    fun updateJoystickVector(headingDeg: Float, intensity: Float) {
+        MockSessionController.updateJoystickVector(headingDeg, intensity)
+    }
+
+    fun toggleCruiseLock() {
+        val next = !MockSessionController.sessionState.value.cruiseLocked
+        MockSessionController.setCruiseLocked(next)
+    }
+
+    // Route Draft Controls
+    fun appendDraftWaypoint(point: LatLngPoint) {
+        localState.update {
+            it.copy(draftWaypoints = it.draftWaypoints + point)
+        }
+    }
+
+    fun undoLastWaypoint() {
+        localState.update {
+            if (it.draftWaypoints.isNotEmpty()) {
+                it.copy(draftWaypoints = it.draftWaypoints.dropLast(1))
+            } else {
+                it
+            }
+        }
+    }
+
+    fun clearDraftWaypoints() {
+        localState.update { it.copy(draftWaypoints = emptyList(), draftRouteName = "") }
+    }
+
+    fun updateDraftRouteSpeed(speedKmh: Float) {
+        val clamped = speedKmh.coerceIn(2f, 120f)
+        localState.update { it.copy(draftRouteSpeedKmh = clamped) }
+        if (MockSessionController.sessionState.value.mode == SimulationMode.ROUTE) {
+            MockSessionController.updateSpeed(clamped)
+        }
+    }
+
+    fun updateDraftLoopMode(mode: LoopMode) {
+        localState.update { it.copy(draftLoopMode = mode) }
+        MockSessionController.updateLoopMode(mode)
+    }
+
+    fun jumpToRouteWaypoint(index: Int) {
+        MockSessionController.requestJumpToWaypoint(index)
+    }
+
+    // Primary Spoofing Actions
+    fun startPrimarySimulation(context: Context) {
+        refreshSetupStatus()
+        val readiness = localState.value.setupReadiness
+        if (!readiness.isReadyToSpoof) {
+            localState.update { it.copy(showSetupSheet = true) }
+            return
+        }
+
+        val state = localState.value
+        when (state.selectedMode) {
+            SimulationMode.STATIC -> {
+                MockSessionController.startStatic(
+                    context = context,
+                    latitude = state.selectedLat,
+                    longitude = state.selectedLng,
+                    label = state.selectedLabel
+                )
+                viewModelScope.launch {
+                    locationRepo.recordHistory(
+                        state.selectedLabel,
+                        state.selectedLat,
+                        state.selectedLng,
+                        SimulationMode.STATIC
+                    )
+                }
+            }
+
+            SimulationMode.JOYSTICK -> {
+                MockSessionController.startJoystick(
+                    context = context,
+                    latitude = state.selectedLat,
+                    longitude = state.selectedLng,
+                    label = state.selectedLabel,
+                    speedKmh = state.joystickSpeedKmh
+                )
+                viewModelScope.launch {
+                    locationRepo.recordHistory(
+                        state.selectedLabel,
+                        state.selectedLat,
+                        state.selectedLng,
+                        SimulationMode.JOYSTICK
+                    )
+                }
+            }
+
+            SimulationMode.ROUTE -> {
+                if (state.draftWaypoints.size < 2) {
+                    _events.tryEmit(UiEvent.ShowMessage("Tap at least 2 points on the map to start a route."))
+                    return
+                }
+                val name = state.draftRouteName.ifBlank { "Live Route (${state.draftWaypoints.size} stops)" }
+                MockSessionController.startRoute(
+                    context = context,
+                    routeId = null,
+                    routeName = name,
+                    waypoints = state.draftWaypoints,
+                    speedKmh = state.draftRouteSpeedKmh,
+                    loopMode = state.draftLoopMode
+                )
+                val first = state.draftWaypoints.first()
+                viewModelScope.launch {
+                    locationRepo.recordHistory(name, first.latitude, first.longitude, SimulationMode.ROUTE)
+                }
+            }
+        }
+    }
+
+    fun pauseOrResumeSimulation(context: Context) {
+        MockSessionController.togglePauseResume(context)
+    }
+
+    fun stopSimulation(context: Context) {
+        MockSessionController.stop(context)
+    }
+
+    fun recenterOnActiveOrSelected() {
+        val live = MockSessionController.sessionState.value
+        val targetLat = if (live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED) {
+            live.currentLat
+        } else {
+            localState.value.selectedLat
+        }
+        val targetLng = if (live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED) {
+            live.currentLng
+        } else {
+            localState.value.selectedLng
+        }
+        localState.update {
+            it.copy(cameraRequest = MapCameraRequest(targetLat, targetLng, zoom = 16.0))
+        }
+    }
+
+    fun dismissSimulationError() {
+        MockSessionController.clearError()
+    }
+
+    // Persistence Actions
+    fun saveCurrentLocation(name: String, category: LocationCategory) {
+        val state = localState.value
+        val finalName = name.trim().ifBlank { state.selectedLabel }
+        viewModelScope.launch {
+            locationRepo.saveLocation(
+                SavedLocation(
+                    name = finalName,
+                    address = state.selectedLabel,
+                    latitude = state.selectedLat,
+                    longitude = state.selectedLng,
+                    category = category,
+                    altitude = uiState.value.settings.altitudeMeters
+                )
+            )
+            localState.update { it.copy(showSaveLocationDialog = false) }
+            _events.tryEmit(UiEvent.ShowMessage("Saved \"$finalName\" to favorites"))
+        }
+    }
+
+    fun promoteHistoryToFavorite(entry: HistoryEntry) {
+        viewModelScope.launch {
+            locationRepo.saveLocation(
+                SavedLocation(
+                    name = entry.label,
+                    address = GeoMath.formatCoord(entry.latitude, entry.longitude, 5),
+                    latitude = entry.latitude,
+                    longitude = entry.longitude,
+                    category = LocationCategory.FAVORITE
+                )
+            )
+            _events.tryEmit(UiEvent.ShowMessage("Added \"${entry.label}\" to favorites"))
+        }
+    }
+
+    fun deleteSavedLocation(item: SavedLocation) {
+        viewModelScope.launch {
+            locationRepo.deleteLocation(item.id)
+            _events.tryEmit(
+                UiEvent.ShowMessage("Removed \"${item.name}\"") {
+                    viewModelScope.launch { locationRepo.saveLocation(item.copy(id = 0)) }
+                }
+            )
+        }
+    }
+
+    fun deleteHistoryEntry(id: Long) {
+        viewModelScope.launch {
+            locationRepo.deleteHistory(id)
+        }
+    }
+
+    fun clearAllHistory() {
+        viewModelScope.launch {
+            locationRepo.clearHistory()
+            _events.tryEmit(UiEvent.ShowMessage("History cleared"))
+        }
+    }
+
+    fun saveDraftRoute(name: String) {
+        val points = localState.value.draftWaypoints
+        if (points.size < 2) {
+            _events.tryEmit(UiEvent.ShowMessage("Add at least 2 waypoints before saving."))
+            return
+        }
+        val finalName = name.trim().ifBlank { "Route (${points.size} stops)" }
+        viewModelScope.launch {
+            locationRepo.saveRoute(
+                name = finalName,
+                points = points,
+                speedKmh = localState.value.draftRouteSpeedKmh,
+                loopMode = localState.value.draftLoopMode
+            )
+            localState.update {
+                it.copy(showSaveRouteDialog = false, draftRouteName = finalName)
+            }
+            _events.tryEmit(UiEvent.ShowMessage("Saved route \"$finalName\""))
+        }
+    }
+
+    fun deleteRoute(route: SavedRoute) {
+        viewModelScope.launch {
+            locationRepo.deleteRoute(route.id)
+            _events.tryEmit(
+                UiEvent.ShowMessage("Deleted \"${route.name}\"") {
+                    viewModelScope.launch {
+                        locationRepo.saveRoute(
+                            name = route.name,
+                            points = route.waypoints.map { LatLngPoint(it.latitude, it.longitude) },
+                            speedKmh = route.speedKmh,
+                            loopMode = route.loopMode
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun loadLocationOntoMap(
+        context: Context,
+        latitude: Double,
+        longitude: Double,
+        label: String,
+        autoStart: Boolean
+    ) {
+        localState.update {
+            it.copy(
+                selectedLat = latitude,
+                selectedLng = longitude,
+                selectedLabel = label,
+                selectedMode = SimulationMode.STATIC,
+                cameraRequest = MapCameraRequest(latitude, longitude, zoom = 16.0)
+            )
+        }
+        viewModelScope.launch { preferencesStore.saveLastCoordinate(latitude, longitude) }
+        _events.tryEmit(UiEvent.NavigateToMap)
+
+        if (autoStart) {
+            refreshSetupStatus()
+            if (localState.value.setupReadiness.isReadyToSpoof) {
+                MockSessionController.startStatic(context, latitude, longitude, label)
+                viewModelScope.launch {
+                    locationRepo.recordHistory(label, latitude, longitude, SimulationMode.STATIC)
+                }
+            } else {
+                localState.update { it.copy(showSetupSheet = true) }
+            }
+        }
+    }
+
+    fun loadRouteOntoMap(context: Context, route: SavedRoute, autoStart: Boolean) {
+        val points = route.waypoints.map { LatLngPoint(it.latitude, it.longitude) }
+        if (points.size < 2) return
+        val first = points.first()
+        localState.update {
+            it.copy(
+                selectedMode = SimulationMode.ROUTE,
+                draftWaypoints = points,
+                draftRouteSpeedKmh = route.speedKmh,
+                draftLoopMode = route.loopMode,
+                draftRouteName = route.name,
+                selectedLat = first.latitude,
+                selectedLng = first.longitude,
+                selectedLabel = route.name,
+                cameraRequest = MapCameraRequest(first.latitude, first.longitude, zoom = 15.0)
+            )
+        }
+        _events.tryEmit(UiEvent.NavigateToMap)
+
+        if (autoStart) {
+            refreshSetupStatus()
+            if (localState.value.setupReadiness.isReadyToSpoof) {
+                MockSessionController.startRoute(
+                    context = context,
+                    routeId = route.id,
+                    routeName = route.name,
+                    waypoints = points,
+                    speedKmh = route.speedKmh,
+                    loopMode = route.loopMode
+                )
+                viewModelScope.launch {
+                    locationRepo.recordHistory(route.name, first.latitude, first.longitude, SimulationMode.ROUTE)
+                }
+            } else {
+                localState.update { it.copy(showSetupSheet = true) }
+            }
+        }
+    }
+
+    fun startNewRouteDraft() {
+        localState.update {
+            it.copy(
+                selectedMode = SimulationMode.ROUTE,
+                draftWaypoints = emptyList(),
+                draftRouteName = ""
+            )
+        }
+        _events.tryEmit(UiEvent.NavigateToMap)
+        _events.tryEmit(UiEvent.ShowMessage("Tap the map to add route waypoints"))
+    }
+
+    // Settings
+    fun toggleMapStyle() {
+        viewModelScope.launch {
+            preferencesStore.updateSettings { s ->
+                s.copy(
+                    mapStyle = if (s.mapStyle == MapTileStyle.DARK) MapTileStyle.STANDARD else MapTileStyle.DARK
+                )
+            }
+        }
+    }
+
+    fun updateSettings(transform: (SimulationSettings) -> SimulationSettings) {
+        viewModelScope.launch {
+            preferencesStore.updateSettings(transform)
+        }
+    }
+
+    private fun scheduleReverseGeocode(lat: Double, lng: Double) {
+        reverseGeocodeJob?.cancel()
+        reverseGeocodeJob = viewModelScope.launch {
+            delay(750L)
+            localState.update { it.copy(isReverseGeocoding = true) }
+            val resolved = geocodingRepo.reverseGeocode(lat, lng)
+            localState.update {
+                it.copy(
+                    isReverseGeocoding = false,
+                    selectedLabel = resolved ?: GeoMath.formatCoord(lat, lng, 5)
+                )
+            }
+        }
+    }
+}

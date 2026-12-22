@@ -1,0 +1,600 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AltRoute
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.model.LoopMode
+import com.example.data.model.SessionStatus
+import com.example.data.model.SimulationMode
+import com.example.ui.MainUiState
+import com.example.ui.theme.AlertCoral
+import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.HairlineBorderBright
+import com.example.ui.theme.MonoTelemetryMedium
+import com.example.ui.theme.MonoTelemetrySmall
+import com.example.ui.theme.RadarEmerald
+import com.example.ui.theme.SignalCyan
+import com.example.ui.theme.SignalCyanContainer
+import com.example.ui.theme.SurfaceDarkTranslucent
+import com.example.ui.theme.SurfaceElevated
+import com.example.ui.theme.SurfaceHigh
+import com.example.ui.theme.TextOnAccent
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+import com.example.util.GeoMath
+
+@Composable
+fun MapControlDock(
+    state: MainUiState,
+    onSelectMode: (SimulationMode) -> Unit,
+    onStartSimulation: () -> Unit,
+    onPauseResume: () -> Unit,
+    onStopSimulation: () -> Unit,
+    onBookmarkClick: () -> Unit,
+    onCopyCoords: () -> Unit,
+    onShareCoords: () -> Unit,
+    onJoystickSpeedChanged: (Float) -> Unit,
+    onRouteSpeedChanged: (Float) -> Unit,
+    onLoopModeChanged: (LoopMode) -> Unit,
+    onUndoWaypoint: () -> Unit,
+    onClearWaypoints: () -> Unit,
+    onSaveRouteClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isLive = state.liveSession.status == SessionStatus.ACTIVE ||
+        state.liveSession.status == SessionStatus.PAUSED
+    val isPaused = state.liveSession.status == SessionStatus.PAUSED
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = SurfaceDarkTranslucent,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isLive && !isPaused) RadarEmerald.copy(alpha = 0.45f) else HairlineBorderBright
+        ),
+        shadowElevation = 10.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Segmented Mode Selector
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SurfaceElevated, RoundedCornerShape(14.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                ModeSegmentTab(
+                    label = stringResource(R.string.mode_static),
+                    icon = Icons.Default.PushPin,
+                    selected = state.selectedMode == SimulationMode.STATIC,
+                    onClick = { onSelectMode(SimulationMode.STATIC) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("mode_tab_static")
+                )
+                ModeSegmentTab(
+                    label = stringResource(R.string.mode_joystick),
+                    icon = Icons.Default.Gamepad,
+                    selected = state.selectedMode == SimulationMode.JOYSTICK,
+                    onClick = { onSelectMode(SimulationMode.JOYSTICK) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("mode_tab_joystick")
+                )
+                ModeSegmentTab(
+                    label = stringResource(R.string.mode_route),
+                    icon = Icons.Default.AltRoute,
+                    selected = state.selectedMode == SimulationMode.ROUTE,
+                    onClick = { onSelectMode(SimulationMode.ROUTE) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("mode_tab_route")
+                )
+            }
+
+            // Mode-Specific Content
+            AnimatedContent(
+                targetState = state.selectedMode,
+                transitionSpec = {
+                    fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
+                        fadeOut(spring(stiffness = Spring.StiffnessMediumLow))
+                },
+                label = "mode_dock_content"
+            ) { mode ->
+                when (mode) {
+                    SimulationMode.STATIC -> StaticDockContent(
+                        label = state.selectedLabel,
+                        lat = if (isLive) state.liveSession.currentLat else state.selectedLat,
+                        lng = if (isLive) state.liveSession.currentLng else state.selectedLng,
+                        accuracyMeters = if (isLive) state.liveSession.accuracyMeters else state.settings.accuracyMeters,
+                        driftEnabled = state.settings.enableDrift,
+                        onBookmark = onBookmarkClick,
+                        onCopy = onCopyCoords,
+                        onShare = onShareCoords
+                    )
+
+                    SimulationMode.JOYSTICK -> JoystickDockContent(
+                        speedKmh = state.joystickSpeedKmh,
+                        activeHeading = state.liveSession.bearing,
+                        activeSpeed = state.liveSession.speedKmh,
+                        isLive = isLive,
+                        onSpeedChanged = onJoystickSpeedChanged
+                    )
+
+                    SimulationMode.ROUTE -> RouteDockContent(
+                        waypointCount = state.draftWaypoints.size,
+                        distanceMeters = state.draftRouteDistanceMeters,
+                        speedKmh = state.draftRouteSpeedKmh,
+                        loopMode = state.draftLoopMode,
+                        isLiveRoute = isLive && state.liveSession.mode == SimulationMode.ROUTE,
+                        progress = state.liveSession.routeProgress,
+                        coveredMeters = state.liveSession.routeDistanceCoveredMeters,
+                        totalMeters = state.liveSession.routeTotalDistanceMeters,
+                        onSpeedChanged = onRouteSpeedChanged,
+                        onLoopModeChanged = onLoopModeChanged,
+                        onUndo = onUndoWaypoint,
+                        onClear = onClearWaypoints,
+                        onSave = onSaveRouteClick
+                    )
+                }
+            }
+
+            // Primary Action Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isLive) {
+                    OutlinedButton(
+                        onClick = onPauseResume,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, HairlineBorderBright),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("pause_resume_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                            contentDescription = null,
+                            tint = if (isPaused) RadarEmerald else SignalCyan,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(if (isPaused) R.string.action_resume else R.string.action_pause),
+                            color = TextPrimary,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+
+                    Button(
+                        onClick = onStopSimulation,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AlertCoral,
+                            contentColor = TextPrimary
+                        ),
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .height(48.dp)
+                            .testTag("stop_spoofing_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Stop,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_stop_spoofing),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                } else {
+                    val ctaText = when (state.selectedMode) {
+                        SimulationMode.STATIC -> stringResource(R.string.action_start_spoofing)
+                        SimulationMode.JOYSTICK -> "Start Joystick Live"
+                        SimulationMode.ROUTE -> if (state.draftWaypoints.size >= 2) {
+                            "Start Route (${state.draftWaypoints.size} stops)"
+                        } else {
+                            "Tap Map to Add Stops"
+                        }
+                    }
+                    val routeNeedsStops = state.selectedMode == SimulationMode.ROUTE && state.draftWaypoints.size < 2
+
+                    Button(
+                        onClick = onStartSimulation,
+                        enabled = !routeNeedsStops,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = RadarEmerald,
+                            contentColor = TextOnAccent,
+                            disabledContainerColor = SurfaceHigh,
+                            disabledContentColor = TextSecondary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("start_spoofing_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = ctaText,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeSegmentTab(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bg = if (selected) SignalCyanContainer else androidx.compose.ui.graphics.Color.Transparent
+    val fg = if (selected) SignalCyan else TextSecondary
+
+    Box(
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(bg)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun StaticDockContent(
+    label: String,
+    lat: Double,
+    lng: Double,
+    accuracyMeters: Float,
+    driftEnabled: Boolean,
+    onBookmark: () -> Unit,
+    onCopy: () -> Unit,
+    onShare: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = GeoMath.formatCoord(lat, lng, 5),
+                style = MonoTelemetryMedium,
+                color = SignalCyan
+            )
+            Text(
+                text = "Acc ±${"%.1f".format(accuracyMeters)}m • ${if (driftEnabled) "Natural drift ON" else "Exact lock"}",
+                style = MonoTelemetrySmall,
+                color = TextSecondary
+            )
+        }
+
+        IconButton(
+            onClick = onBookmark,
+            modifier = Modifier.testTag("bookmark_location_button")
+        ) {
+            Icon(
+                imageVector = Icons.Default.BookmarkAdd,
+                contentDescription = stringResource(R.string.cd_bookmark_location),
+                tint = SignalCyan,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        IconButton(
+            onClick = onCopy,
+            modifier = Modifier.testTag("copy_coords_button")
+        ) {
+            Icon(
+                imageVector = Icons.Default.ContentCopy,
+                contentDescription = stringResource(R.string.action_copy_coords),
+                tint = TextSecondary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        IconButton(
+            onClick = onShare,
+            modifier = Modifier.testTag("share_coords_button")
+        ) {
+            Icon(
+                imageVector = Icons.Default.Share,
+                contentDescription = stringResource(R.string.cd_share_location),
+                tint = TextSecondary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun JoystickDockContent(
+    speedKmh: Float,
+    activeHeading: Float,
+    activeSpeed: Float,
+    isLive: Boolean,
+    onSpeedChanged: (Float) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (isLive) "Live Speed: ${"%.1f".format(activeSpeed)} km/h" else "Target Speed: ${speedKmh.toInt()} km/h",
+                style = MonoTelemetryMedium,
+                color = SignalCyan
+            )
+            Text(
+                text = "HDG ${GeoMath.bearingToCompass(activeHeading)} ${activeHeading.toInt()}°",
+                style = MonoTelemetrySmall,
+                color = TextSecondary
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf("Walk 5" to 5f, "Jog 10" to 10f, "Bike 18" to 18f, "Drive 50" to 50f).forEach { (label, valKmh) ->
+                FilterChip(
+                    selected = kotlin.math.abs(speedKmh - valKmh) < 1f,
+                    onClick = { onSpeedChanged(valKmh) },
+                    label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = SignalCyanContainer,
+                        selectedLabelColor = SignalCyan
+                    ),
+                    modifier = Modifier.testTag("speed_preset_${valKmh.toInt()}")
+                )
+            }
+        }
+
+        Slider(
+            value = speedKmh,
+            onValueChange = onSpeedChanged,
+            valueRange = 2f..100f,
+            colors = SliderDefaults.colors(
+                thumbColor = SignalCyan,
+                activeTrackColor = SignalCyan,
+                inactiveTrackColor = SurfaceHigh
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun RouteDockContent(
+    waypointCount: Int,
+    distanceMeters: Double,
+    speedKmh: Float,
+    loopMode: LoopMode,
+    isLiveRoute: Boolean,
+    progress: Float,
+    coveredMeters: Double,
+    totalMeters: Double,
+    onSpeedChanged: (Float) -> Unit,
+    onLoopModeChanged: (LoopMode) -> Unit,
+    onUndo: () -> Unit,
+    onClear: () -> Unit,
+    onSave: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (waypointCount == 0) {
+                        "Tap map to place waypoints"
+                    } else {
+                        "$waypointCount stops • ${GeoMath.formatDistance(distanceMeters)} • ETA ${GeoMath.formatEta(distanceMeters, speedKmh)}"
+                    },
+                    style = MonoTelemetryMedium,
+                    color = if (waypointCount >= 2) SignalCyan else TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Speed ${speedKmh.toInt()} km/h",
+                    style = MonoTelemetrySmall,
+                    color = TextSecondary
+                )
+            }
+            Row {
+                IconButton(
+                    onClick = onUndo,
+                    enabled = waypointCount > 0,
+                    modifier = Modifier.testTag("route_undo_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Undo,
+                        contentDescription = "Undo last waypoint",
+                        tint = if (waypointCount > 0) TextPrimary else TextSecondary.copy(alpha = 0.4f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onClear,
+                    enabled = waypointCount > 0,
+                    modifier = Modifier.testTag("route_clear_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteSweep,
+                        contentDescription = "Clear route",
+                        tint = if (waypointCount > 0) AlertCoral else TextSecondary.copy(alpha = 0.4f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onSave,
+                    enabled = waypointCount >= 2,
+                    modifier = Modifier.testTag("route_save_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Save,
+                        contentDescription = "Save route",
+                        tint = if (waypointCount >= 2) RadarEmerald else TextSecondary.copy(alpha = 0.4f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+
+        if (isLiveRoute && totalMeters > 0.0) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                LinearProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = RadarEmerald,
+                    trackColor = SurfaceHigh
+                )
+                Text(
+                    text = "${GeoMath.formatDistance(coveredMeters)} / ${GeoMath.formatDistance(totalMeters)}",
+                    style = MonoTelemetrySmall,
+                    color = RadarEmerald
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                LoopMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = loopMode == mode,
+                        onClick = { onLoopModeChanged(mode) },
+                        label = { Text(mode.label, style = MaterialTheme.typography.labelMedium) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = SignalCyanContainer,
+                            selectedLabelColor = SignalCyan
+                        )
+                    )
+                }
+            }
+            Slider(
+                value = speedKmh,
+                onValueChange = onSpeedChanged,
+                valueRange = 2f..120f,
+                colors = SliderDefaults.colors(
+                    thumbColor = SignalCyan,
+                    activeTrackColor = SignalCyan,
+                    inactiveTrackColor = SurfaceHigh
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}

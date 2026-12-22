@@ -1,0 +1,363 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeveloperMode
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.model.MapTileStyle
+import com.example.service.SetupChecker
+import com.example.ui.MainUiState
+import com.example.ui.MainViewModel
+import com.example.ui.theme.CautionAmber
+import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.MonoTelemetryMedium
+import com.example.ui.theme.RadarEmerald
+import com.example.ui.theme.SignalCyan
+import com.example.ui.theme.SignalCyanContainer
+import com.example.ui.theme.SurfaceElevated
+import com.example.ui.theme.SurfaceHigh
+import com.example.ui.theme.TextOnAccent
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.VoidBlack
+
+@Composable
+fun SettingsScreen(
+    state: MainUiState,
+    viewModel: MainViewModel,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val settings = state.settings
+    val readiness = state.setupReadiness
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(VoidBlack)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp)
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.headlineMedium,
+                color = TextPrimary
+            )
+
+            // System Mock Setup Card
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = SurfaceElevated,
+                border = BorderStroke(
+                    1.dp,
+                    if (readiness.isReadyToSpoof) RadarEmerald.copy(alpha = 0.45f) else CautionAmber.copy(alpha = 0.5f)
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (readiness.isReadyToSpoof) Icons.Default.CheckCircle else Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = if (readiness.isReadyToSpoof) RadarEmerald else CautionAmber,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(
+                            text = if (readiness.isReadyToSpoof) "Mock GPS Ready" else "System Setup Incomplete",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary
+                        )
+                    }
+                    Text(
+                        text = if (readiness.isReadyToSpoof) {
+                            "PinShift is authorized as your mock location app and can broadcast coordinates system-wide."
+                        } else {
+                            "Open the setup checklist or Developer Options to allow PinShift to provide mock locations."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { viewModel.setSetupSheetVisible(true) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = SignalCyan,
+                                contentColor = TextOnAccent
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("settings_open_checklist")
+                        ) {
+                            Text("Checklist")
+                        }
+                        Button(
+                            onClick = { SetupChecker.openDeveloperOptions(context) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = SurfaceHigh,
+                                contentColor = TextPrimary
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("settings_open_dev_options")
+                        ) {
+                            Icon(Icons.Default.DeveloperMode, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Dev Options")
+                        }
+                    }
+                }
+            }
+
+            // Map Style Card
+            SettingsCard(title = "Map Appearance") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MapTileStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = settings.mapStyle == style,
+                            onClick = { viewModel.updateSettings { it.copy(mapStyle = style) } },
+                            label = { Text(style.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = SignalCyanContainer,
+                                selectedLabelColor = SignalCyan
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Natural GPS Drift Card
+            SettingsCard(title = "Signal Realism & Drift") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Natural GPS Drift", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                        Text(
+                            "Adds subtle micro-jitter so stationary pins appear realistic.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = settings.enableDrift,
+                        onCheckedChange = { checked ->
+                            viewModel.updateSettings { it.copy(enableDrift = checked) }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = TextOnAccent,
+                            checkedTrackColor = RadarEmerald
+                        ),
+                        modifier = Modifier.testTag("settings_drift_switch")
+                    )
+                }
+
+                if (settings.enableDrift) {
+                    SliderSettingRow(
+                        label = "Drift Radius",
+                        valueText = "${"%.1f".format(settings.driftRadiusMeters)} m",
+                        value = settings.driftRadiusMeters,
+                        range = 0.5f..15f,
+                        onChange = { valM ->
+                            viewModel.updateSettings { it.copy(driftRadiusMeters = valM) }
+                        }
+                    )
+                }
+
+                SliderSettingRow(
+                    label = "Update Interval",
+                    valueText = "${settings.updateIntervalMs} ms",
+                    value = settings.updateIntervalMs.toFloat(),
+                    range = 500f..2500f,
+                    steps = 7,
+                    onChange = { valMs ->
+                        viewModel.updateSettings { it.copy(updateIntervalMs = (valMs / 250f).toLong() * 250L) }
+                    }
+                )
+
+                SliderSettingRow(
+                    label = "Reported Accuracy",
+                    valueText = "±${"%.1f".format(settings.accuracyMeters)} m",
+                    value = settings.accuracyMeters,
+                    range = 1.5f..25f,
+                    onChange = { valA ->
+                        viewModel.updateSettings { it.copy(accuracyMeters = valA) }
+                    }
+                )
+
+                SliderSettingRow(
+                    label = "Altitude Override",
+                    valueText = "${settings.altitudeMeters.toInt()} m",
+                    value = settings.altitudeMeters.toFloat(),
+                    range = 0f..500f,
+                    onChange = { valAlt ->
+                        viewModel.updateSettings { it.copy(altitudeMeters = valAlt.toDouble()) }
+                    }
+                )
+            }
+
+            // Default Speed Card
+            SettingsCard(title = "Movement Defaults") {
+                SliderSettingRow(
+                    label = "Default Joystick Speed",
+                    valueText = "${settings.defaultSpeedKmh.toInt()} km/h",
+                    value = settings.defaultSpeedKmh,
+                    range = 2f..100f,
+                    onChange = { valSpd ->
+                        viewModel.updateSettings { it.copy(defaultSpeedKmh = valSpd) }
+                        viewModel.updateJoystickSpeed(valSpd)
+                    }
+                )
+            }
+
+            // Transparency Note
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = SurfaceElevated,
+                border = BorderStroke(1.dp, HairlineBorder)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Default.Info, contentDescription = null, tint = SignalCyan, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = stringResource(R.string.setup_compatibility_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = SurfaceElevated,
+        border = BorderStroke(1.dp, HairlineBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = TextPrimary
+            )
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SliderSettingRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int = 0,
+    onChange: (Float) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+            Text(valueText, style = MonoTelemetryMedium, color = SignalCyan)
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            valueRange = range,
+            steps = steps,
+            colors = SliderDefaults.colors(
+                thumbColor = SignalCyan,
+                activeTrackColor = SignalCyan,
+                inactiveTrackColor = SurfaceHigh
+            )
+        )
+    }
+}
