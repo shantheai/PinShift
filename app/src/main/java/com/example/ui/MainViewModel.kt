@@ -139,6 +139,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingHistory: PendingHistoryRecord? = null
     private var hasPromptedNotifications = false
     private var pendingLocateAfterPermission = false
+    private var hasUserMovedTarget = false
 
     val uiState: StateFlow<MainUiState> = combine(
         localState,
@@ -283,6 +284,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val dist = GeoMath.haversineMeters(current.selectedLat, current.selectedLng, lat, lng)
         if (dist < 1.5) return
 
+        hasUserMovedTarget = true
         localState.update {
             it.copy(
                 selectedLat = lat,
@@ -299,10 +301,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (current.selectedMode == SimulationMode.ROUTE) {
             appendDraftWaypoint(LatLngPoint(lat, lng))
         } else {
+            hasUserMovedTarget = true
             localState.update {
                 it.copy(
                     selectedLat = lat,
                     selectedLng = lng,
+                    selectedLabel = GeoMath.formatCoord(lat, lng, 5),
                     cameraRequest = MapCameraRequest(lat, lng)
                 )
             }
@@ -351,11 +355,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectSearchResult(item: SearchResult) {
         searchJob?.cancel()
+        reverseGeocodeJob?.cancel()
+        hasUserMovedTarget = true
         localState.update {
             it.copy(
                 selectedLat = item.latitude,
                 selectedLng = item.longitude,
                 selectedLabel = item.shortTitle,
+                isReverseGeocoding = false,
                 searchQuery = "",
                 searchResults = emptyList(),
                 isSearching = false,
@@ -535,6 +542,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             when (val result = CurrentLocationProvider.fetchCurrentLocation(context)) {
                 is CurrentLocationResult.Success -> {
                     val pt = result.point
+                    val liveStatus = MockSessionController.sessionState.value.status
+                    val skipTargetUpdate = !showErrors && (
+                        hasUserMovedTarget ||
+                            liveStatus == SessionStatus.ACTIVE ||
+                            liveStatus == SessionStatus.PAUSED
+                        )
+                    if (skipTargetUpdate) {
+                        localState.update { it.copy(isLocatingUser = false, deviceLocation = pt) }
+                        return@launch
+                    }
                     localState.update {
                         it.copy(
                             isLocatingUser = false,
@@ -695,11 +712,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         altitudeMeters: Double? = null,
         autoStart: Boolean
     ) {
+        reverseGeocodeJob?.cancel()
+        hasUserMovedTarget = true
         localState.update {
             it.copy(
                 selectedLat = latitude,
                 selectedLng = longitude,
                 selectedLabel = label,
+                isReverseGeocoding = false,
                 selectedMode = SimulationMode.STATIC,
                 cameraRequest = MapCameraRequest(latitude, longitude, zoom = 16.0)
             )
@@ -723,6 +743,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun loadRouteOntoMap(context: Context, route: SavedRoute, autoStart: Boolean) {
         val points = route.waypoints.map { LatLngPoint(it.latitude, it.longitude) }
         if (points.size < 2) return
+        reverseGeocodeJob?.cancel()
+        hasUserMovedTarget = true
         val first = points.first()
         localState.update {
             it.copy(
@@ -734,6 +756,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selectedLat = first.latitude,
                 selectedLng = first.longitude,
                 selectedLabel = route.name,
+                isReverseGeocoding = false,
                 cameraRequest = MapCameraRequest(first.latitude, first.longitude, zoom = 15.0)
             )
         }

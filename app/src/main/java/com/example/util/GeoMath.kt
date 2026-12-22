@@ -21,9 +21,9 @@ object GeoMath {
         val dLng = Math.toRadians(lng2 - lng1)
         val rLat1 = Math.toRadians(lat1)
         val rLat2 = Math.toRadians(lat2)
-        val a = sin(dLat / 2) * sin(dLat / 2) +
-            cos(rLat1) * cos(rLat2) * sin(dLng / 2) * sin(dLng / 2)
-        val c = 2 * atan2(sqrt(a), sqrt(1 - a))
+        val a = (sin(dLat / 2) * sin(dLat / 2) +
+            cos(rLat1) * cos(rLat2) * sin(dLng / 2) * sin(dLng / 2)).coerceIn(0.0, 1.0)
+        val c = 2 * atan2(sqrt(a), sqrt((1.0 - a).coerceAtLeast(0.0)))
         return EARTH_RADIUS_METERS * c
     }
 
@@ -68,10 +68,9 @@ object GeoMath {
         val rLat1 = Math.toRadians(lat)
         val rLng1 = Math.toRadians(lng)
 
-        val rLat2 = asin(
-            sin(rLat1) * cos(angularDistance) +
-                cos(rLat1) * sin(angularDistance) * cos(rBearing)
-        )
+        val sinLat2 = (sin(rLat1) * cos(angularDistance) +
+            cos(rLat1) * sin(angularDistance) * cos(rBearing)).coerceIn(-1.0, 1.0)
+        val rLat2 = asin(sinLat2)
         val rLng2 = rLng1 + atan2(
             sin(rBearing) * sin(angularDistance) * cos(rLat1),
             cos(angularDistance) - sin(rLat1) * sin(rLat2)
@@ -79,8 +78,8 @@ object GeoMath {
 
         val newLat = Math.toDegrees(rLat2).coerceIn(-85.0511, 85.0511)
         var newLng = Math.toDegrees(rLng2)
-        if (newLng > 180.0) newLng -= 360.0
-        if (newLng < -180.0) newLng += 360.0
+        while (newLng > 180.0) newLng -= 360.0
+        while (newLng < -180.0) newLng += 360.0
         return LatLngPoint(newLat, newLng)
     }
 
@@ -90,9 +89,15 @@ object GeoMath {
         fraction: Double
     ): LatLngPoint {
         val t = fraction.coerceIn(0.0, 1.0)
+        var deltaLng = end.longitude - start.longitude
+        if (deltaLng > 180.0) deltaLng -= 360.0
+        if (deltaLng < -180.0) deltaLng += 360.0
+        var lng = start.longitude + deltaLng * t
+        if (lng > 180.0) lng -= 360.0
+        if (lng < -180.0) lng += 360.0
         return LatLngPoint(
             latitude = start.latitude + (end.latitude - start.latitude) * t,
-            longitude = start.longitude + (end.longitude - start.longitude) * t
+            longitude = lng
         )
     }
 

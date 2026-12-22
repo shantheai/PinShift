@@ -3,5 +3,7 @@
      Backs up user-saved favorites, routes, and preferences while excluding map tile caches. -->
 <full-backup-content>
     <include domain="database" path="pinshift_local.db" />
+    <include domain="database" path="pinshift_local.db-wal" />
+    <include domain="database" path="pinshift_local.db-shm" />
     <include domain="file" path="datastore/pinshift_settings.preferences_pb" />
 </full-backup-content>

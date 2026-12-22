@@ -7,6 +7,7 @@ import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -143,11 +144,13 @@ class GeocodingRepository {
                 )
             }
         }.onFailure { err ->
+            if (err is CancellationException) throw err
             handleHttpBlock(err)
         }
     }
 
     suspend fun reverseGeocode(lat: Double, lng: Double): String? = withContext(Dispatchers.IO) {
+        if (!lat.isFinite() || !lng.isFinite()) return@withContext null
         val cacheKey = "${(lat * 1000).roundToInt()},${(lng * 1000).roundToInt()}"
         synchronized(reverseCache) {
             reverseCache[cacheKey]?.let { return@withContext it }
@@ -177,6 +180,7 @@ class GeocodingRepository {
                         ?.trim()
                 }
         }.onFailure { err ->
+            if (err is CancellationException) throw err
             handleHttpBlock(err)
         }.getOrNull()
 

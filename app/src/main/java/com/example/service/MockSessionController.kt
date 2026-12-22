@@ -78,7 +78,13 @@ object MockSessionController {
     fun updateSpeed(speedKmh: Float) {
         val clamped = clampSpeedKmh(speedKmh)
         configuredSpeedKmh = clamped
-        _sessionState.update { it.copy(speedKmh = clamped) }
+        _sessionState.update {
+            if (it.status == SessionStatus.ACTIVE && it.mode == SimulationMode.ROUTE) {
+                it.copy(speedKmh = clamped)
+            } else {
+                it
+            }
+        }
     }
 
     fun updateLoopMode(loopMode: LoopMode) {

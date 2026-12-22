@@ -164,7 +164,7 @@ fun MapControlDock(
             ) { mode ->
                 when (mode) {
                     SimulationMode.STATIC -> StaticDockContent(
-                        label = state.selectedLabel,
+                        label = if (isLive) state.liveSession.label else state.selectedLabel,
                         lat = if (isLive) state.liveSession.currentLat else state.selectedLat,
                         lng = if (isLive) state.liveSession.currentLng else state.selectedLng,
                         accuracyMeters = if (isLive) state.liveSession.accuracyMeters else state.settings.accuracyMeters,

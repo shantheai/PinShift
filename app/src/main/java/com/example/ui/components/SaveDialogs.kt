@@ -86,7 +86,19 @@ fun SaveLocationDialog(
                 )
                 OutlinedTextField(
                     value = altitudeText,
-                    onValueChange = { altitudeText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    onValueChange = { raw ->
+                        var seenDot = false
+                        altitudeText = buildString {
+                            raw.forEach { ch ->
+                                if (ch.isDigit()) {
+                                    append(ch)
+                                } else if (ch == '.' && !seenDot) {
+                                    seenDot = true
+                                    append(ch)
+                                }
+                            }
+                        }
+                    },
                     label = { Text(stringResource(R.string.label_altitude_meters)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

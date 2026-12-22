@@ -60,19 +60,7 @@ class MockLocationInjector(context: Context) {
                         .build()
                     locationManager.addTestProvider(provider, properties)
                 } else {
-                    @Suppress("DEPRECATION")
-                    locationManager.addTestProvider(
-                        provider,
-                        false,
-                        false,
-                        false,
-                        false,
-                        true,
-                        true,
-                        true,
-                        Criteria.POWER_LOW,
-                        Criteria.ACCURACY_FINE
-                    )
+                    addLegacyTestProvider(provider)
                 }
                 locationManager.setTestProviderEnabled(provider, true)
                 synchronized(providerLock) {
@@ -231,6 +219,23 @@ class MockLocationInjector(context: Context) {
                 this.bearingAccuracyDegrees = 3.0f
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    @SuppressLint("MissingPermission", "WrongConstant")
+    private fun addLegacyTestProvider(provider: String) {
+        locationManager.addTestProvider(
+            provider,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true,
+            true,
+            Criteria.POWER_LOW,
+            Criteria.ACCURACY_FINE
+        )
     }
 
     private suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { cont ->

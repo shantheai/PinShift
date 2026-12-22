@@ -80,7 +80,7 @@ class MockLocationService : Service() {
 
                 if (!preserve) isPaused.set(false)
                 val pausedNow = isPaused.get()
-                startForegroundSafe(
+                if (!startForegroundSafe(
                     buildNotification(
                         title = getString(
                             if (pausedNow) R.string.notif_title_paused else R.string.notif_title_active,
@@ -89,7 +89,9 @@ class MockLocationService : Service() {
                         content = "$label • ${GeoMath.formatCoord(lat, lng, 4)}",
                         paused = pausedNow
                     )
-                )
+                )) {
+                    return START_NOT_STICKY
+                }
                 beginStaticSimulation(lat, lng, label, preserve)
             }
 
@@ -103,7 +105,7 @@ class MockLocationService : Service() {
 
                 if (!preserve) isPaused.set(false)
                 val pausedNow = isPaused.get()
-                startForegroundSafe(
+                if (!startForegroundSafe(
                     buildNotification(
                         title = getString(
                             if (pausedNow) R.string.notif_title_paused else R.string.notif_title_active,
@@ -112,7 +114,9 @@ class MockLocationService : Service() {
                         content = "$label • ${GeoMath.formatCoord(lat, lng, 4)}",
                         paused = pausedNow
                     )
-                )
+                )) {
+                    return START_NOT_STICKY
+                }
                 beginJoystickSimulation(lat, lng, label, speedKmh, preserve)
             }
 
@@ -128,14 +132,23 @@ class MockLocationService : Service() {
                 altitudeOverrideMeters = null
 
                 if (points.size < 2) {
-                    // BUG-06 fix: surface explicit error state instead of exiting silently
-                    failSession("Route requires at least 2 waypoints to start.")
+                    // Promote to foreground before stopSelf() to avoid ForegroundServiceDidNotStartInTimeException
+                    if (startForegroundSafe(
+                        buildNotification(
+                            title = getString(R.string.notif_title_active, getString(R.string.mode_route)),
+                            content = routeName,
+                            paused = false
+                        )
+                    )) {
+                        // BUG-06 fix: surface explicit error state instead of exiting silently
+                        failSession("Route requires at least 2 waypoints to start.")
+                    }
                     return START_NOT_STICKY
                 }
 
                 if (!preserve) isPaused.set(false)
                 val pausedNow = isPaused.get()
-                startForegroundSafe(
+                if (!startForegroundSafe(
                     buildNotification(
                         title = getString(
                             if (pausedNow) R.string.notif_title_paused else R.string.notif_title_active,
@@ -144,7 +157,9 @@ class MockLocationService : Service() {
                         content = "$routeName • ${points.size} stops",
                         paused = pausedNow
                     )
-                )
+                )) {
+                    return START_NOT_STICKY
+                }
                 beginRouteSimulation(routeId, routeName, points, speedKmh, loopMode, preserve)
             }
 
@@ -406,7 +421,7 @@ class MockLocationService : Service() {
                     routeDistanceCoveredMeters = 0.0,
                     routeTotalDistanceMeters = walker.totalDistanceMeters,
                     loopMode = initialLoopMode,
-                    speedKmh = speedKmh,
+                    speedKmh = MockSessionController.configuredSpeedKmh,
                     altitudeMeters = currentSettings.altitudeMeters,
                     elapsedSeconds = (SystemClock.elapsedRealtime() - sessionStartElapsedMs) / 1000L,
                     errorMessage = null
@@ -426,7 +441,8 @@ class MockLocationService : Service() {
 
                 val loopMode = MockSessionController.activeLoopMode
                 val pausedNow = isPaused.get()
-                val targetSpeedKmh = if (!pausedNow && !walker.finishedOneWay) {
+                val isFinishedForMode = walker.finishedOneWay && loopMode == LoopMode.ONE_WAY
+                val targetSpeedKmh = if (!pausedNow && !isFinishedForMode) {
                     MockSessionController.configuredSpeedKmh
                 } else {
                     0f
@@ -527,8 +543,8 @@ class MockLocationService : Service() {
         return (base + delta).coerceIn(1.2f, 30f)
     }
 
-    private fun startForegroundSafe(notification: Notification) {
-        try {
+    private fun startForegroundSafe(notification: Notification): Boolean {
+        return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
                     NOTIFICATION_ID,
@@ -538,10 +554,13 @@ class MockLocationService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            true
         } catch (se: SecurityException) {
             failSession("Location permission is required to start the live simulation service.")
+            false
         } catch (e: Exception) {
             failSession("Unable to launch background location service: ${e.localizedMessage}")
+            false
         }
     }
 
@@ -650,6 +669,19 @@ class MockLocationService : Service() {
         tickerJob?.cancel()
         injector.shutdown()
         serviceScope.cancel()
+        // Avoid leaving UI stuck in ACTIVE/PAUSED if the OS terminates the service externally
+        MockSessionController.updateState {
+            if (it.status == SessionStatus.ACTIVE || it.status == SessionStatus.PAUSED) {
+                it.copy(
+                    status = SessionStatus.IDLE,
+                    speedKmh = 0f,
+                    joystickIntensity = 0f,
+                    cruiseLocked = false
+                )
+            } else {
+                it
+            }
+        }
         super.onDestroy()
     }
 

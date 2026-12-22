@@ -111,4 +111,21 @@ class GeoMathTest {
         assertEquals("NW", GeoMath.bearingToCompass(315f))
         assertTrue(GeoMath.bearingToCompass(-90f) == "W")
     }
+
+    @Test
+    fun interpolatePoint_wrapsAcrossAntimeridian() {
+        val west = LatLngPoint(0.0, 179.0)
+        val east = LatLngPoint(0.0, -179.0)
+        val mid = GeoMath.interpolatePoint(west, east, 0.5)
+        assertEquals(0.0, mid.latitude, 1e-6)
+        assertEquals(180.0, kotlin.math.abs(mid.longitude), 1e-6)
+    }
+
+    @Test
+    fun offsetPoint_handlesExtremeLatitudesWithoutNaN() {
+        val moved = GeoMath.offsetPoint(85.0, 179.9, 50_000.0, 45.0)
+        assertTrue(moved.latitude.isFinite())
+        assertTrue(moved.longitude.isFinite())
+        assertTrue(moved.longitude in -180.0..180.0)
+    }
 }

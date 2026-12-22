@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -240,7 +241,11 @@ fun MapScreen(
                             modifier = Modifier.padding(14.dp)
                         )
                     } else {
-                        LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp)
+                        ) {
                             items(state.searchResults) { item ->
                                 Row(
                                     modifier = Modifier
@@ -425,10 +430,11 @@ fun MapScreen(
                 onShareCoords = {
                     val lat = if (isLive) state.liveSession.currentLat else state.selectedLat
                     val lng = if (isLive) state.liveSession.currentLng else state.selectedLng
+                    val label = if (isLive) state.liveSession.label else state.selectedLabel
                     val url = "https://www.openstreetmap.org/?mlat=$lat&mlon=$lng#map=16/$lat/$lng"
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, "${state.selectedLabel}\n${GeoMath.formatCoord(lat, lng, 5)}\n$url")
+                        putExtra(Intent.EXTRA_TEXT, "$label\n${GeoMath.formatCoord(lat, lng, 5)}\n$url")
                     }
                     context.startActivity(Intent.createChooser(shareIntent, "Share Location"))
                 },

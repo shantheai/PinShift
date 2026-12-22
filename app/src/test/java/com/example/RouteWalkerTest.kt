@@ -95,4 +95,35 @@ class RouteWalkerTest {
         assertEquals(0, walker.currentIndex)
         assertEquals(0.0, walker.segmentOffsetMeters, 1e-6)
     }
+
+    @Test
+    fun switchingFromPingPongReverseMidSegmentToLoop_preservesPosition() {
+        val walker = RouteWalker(threePointRoute)
+        val total = walker.totalDistanceMeters
+        // Reach end and reverse 25% of the way back along the final segment
+        val reversed = walker.step(distanceMeters = total + total * 0.25, loopMode = LoopMode.PING_PONG)
+        assertEquals(-1, walker.direction)
+
+        // Switching to LOOP with 0 step should keep the exact same latitude (no teleport)
+        val switched = walker.step(distanceMeters = 0.0, loopMode = LoopMode.LOOP)
+        assertEquals(1, walker.direction)
+        assertEquals(reversed.position.latitude, switched.position.latitude, 1e-6)
+        assertEquals(reversed.distanceCoveredMeters, switched.distanceCoveredMeters, 0.5)
+    }
+
+    @Test
+    fun oneWay_preservesFinalSegmentBearingWhenFinished() {
+        val walker = RouteWalker(threePointRoute)
+        val done = walker.step(distanceMeters = walker.totalDistanceMeters + 500.0, loopMode = LoopMode.ONE_WAY)
+        assertTrue(done.finished)
+        // Route travels due North (bearing 0), test with eastbound route to distinguish from default 0f
+        val eastRoute = listOf(
+            LatLngPoint(0.0, 0.0),
+            LatLngPoint(0.0, 0.01)
+        )
+        val eastWalker = RouteWalker(eastRoute)
+        val eastDone = eastWalker.step(distanceMeters = eastWalker.totalDistanceMeters + 500.0, loopMode = LoopMode.ONE_WAY)
+        assertTrue(eastDone.finished)
+        assertEquals(90f, eastDone.bearingDeg, 1.0f)
+    }
 }

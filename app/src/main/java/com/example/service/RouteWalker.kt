@@ -60,8 +60,14 @@ class RouteWalker(private val points: List<LatLngPoint>) {
     }
 
     fun step(distanceMeters: Double, loopMode: LoopMode): RouteStepResult {
-        // Ensure direction is always valid for non-ping-pong modes
+        // Ensure direction is always valid for non-ping-pong modes without teleporting mid-segment
         if (loopMode != LoopMode.PING_PONG && direction < 0) {
+            if (segmentOffsetMeters > 0.0 && currentIndex > 0) {
+                val prevIdx = currentIndex - 1
+                val segLen = segmentDistances[prevIdx]
+                currentIndex = prevIdx
+                segmentOffsetMeters = (segLen - segmentOffsetMeters).coerceIn(0.0, segLen)
+            }
             direction = 1
         }
         if (loopMode != LoopMode.ONE_WAY && finishedOneWay) {
@@ -129,7 +135,16 @@ class RouteWalker(private val points: List<LatLngPoint>) {
             )
         } else {
             position = points[currentIndex]
-            bearing = 0f
+            bearing = if (currentIndex > 0) {
+                GeoMath.bearingDegrees(
+                    points[currentIndex - 1].latitude,
+                    points[currentIndex - 1].longitude,
+                    points[currentIndex].latitude,
+                    points[currentIndex].longitude
+                )
+            } else {
+                0f
+            }
         }
 
         val covered = if (direction == 1) {

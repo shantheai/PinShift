@@ -201,14 +201,17 @@ fun OsmMapView(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    DisposableEffect(mapView, onCenterChanged, onMapTapped) {
+    val latestOnCenterChanged = androidx.compose.runtime.rememberUpdatedState(onCenterChanged)
+    val latestOnMapTapped = androidx.compose.runtime.rememberUpdatedState(onMapTapped)
+
+    DisposableEffect(mapView) {
         var userTouchActive = false
         val listener = object : MapListener {
             override fun onScroll(event: ScrollEvent?): Boolean {
                 val center = mapView.mapCenter
                 val isProgrammatic = SystemClock.elapsedRealtime() < suppressUserPanUntilMs.longValue
                 val fromUser = userTouchActive && !isProgrammatic
-                onCenterChanged(center.latitude, center.longitude, fromUser)
+                latestOnCenterChanged.value(center.latitude, center.longitude, fromUser)
                 return false
             }
 
@@ -217,13 +220,13 @@ fun OsmMapView(
         val eventsOverlay = MapEventsOverlay(object : MapEventsReceiver {
             override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
                 p ?: return false
-                onMapTapped(p.latitude, p.longitude)
+                latestOnMapTapped.value(p.latitude, p.longitude)
                 return true
             }
 
             override fun longPressHelper(p: GeoPoint?): Boolean {
                 p ?: return false
-                onMapTapped(p.latitude, p.longitude)
+                latestOnMapTapped.value(p.latitude, p.longitude)
                 return true
             }
         })

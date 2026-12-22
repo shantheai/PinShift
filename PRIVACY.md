@@ -14,19 +14,19 @@ History is automatically pruned to the most recent 100 entries. You can delete i
 
 ## 2. Android Cloud Backup
 
-If Android Auto Backup / device-to-device transfer is enabled on your device, PinShift uses explicit backup rules (`backup_rules.xml` and `data_extraction_rules.xml`) that include only `pinshift_local.db` and `datastore/pinshift_settings.preferences_pb`. You can disable backup for PinShift in your device's Android backup settings.
+If Android Auto Backup / device-to-device transfer is enabled on your device, PinShift uses explicit backup rules (`backup_rules.xml` and `data_extraction_rules.xml`) that include only `pinshift_local.db` (and its WAL/SHM files) and `datastore/pinshift_settings.preferences_pb`. You can disable backup for PinShift in your device's Android backup settings.
 
 ## 3. Third-Party Network Requests
 
 PinShift communicates with OpenStreetMap services using a unified `User-Agent` header (`PinShiftAndroid/1.0 (https://github.com/shantheai/PinShift)`):
-- **OpenStreetMap Tile Server (`tile.openstreetmap.org`)**: Map tile requests reveal the approximate map area you are viewing.
+- **OpenStreetMap Tile Server (`tile.openstreetmap.org`)** (Original OSM / Dark Filter layers) and **Esri ArcGIS Tile Servers (`server.arcgisonline.com`)** (Detailed Street / Satellite layers): Map tile requests reveal the approximate map area you are viewing.
 - **OpenStreetMap Nominatim (`nominatim.openstreetmap.org`)**:
   - **Place Search**: Sends the text query you type into the search bar.
   - **Automatic Reverse-Geocoding**: Enabled by default to resolve human-readable place names for the selected coordinates (rate-limited to ≥ 1.1 seconds between calls with local caching). You can disable automatic reverse-geocoding at any time in **Settings → Privacy & Geocoding**.
 
 ## 4. System-Wide Mock Location Injection
 
-When you start a simulation, PinShift injects fabricated GPS fixes system-wide via Android's `LocationManager` test providers (`GPS`, `NETWORK`) and Google Play Services `FusedLocationProviderClient` mock mode. Other apps on your device that request location will receive these simulated coordinates while the service runs. PinShift does not read or transmit your real GPS location to any third party.
+When you start a simulation, PinShift injects fabricated GPS fixes system-wide via Android's `LocationManager` test providers (`GPS`, `NETWORK`) and Google Play Services `FusedLocationProviderClient` mock mode. Other apps on your device that request location will receive these simulated coordinates while the service runs. When you grant location permission, PinShift may read your device's current location locally to center the map on first launch or when you tap the recenter button; if **Auto Reverse-Geocode** is enabled, those selected coordinates are also sent to Nominatim to display a place label.
 
 ## 5. Contact
 

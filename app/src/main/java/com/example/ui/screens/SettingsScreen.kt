@@ -325,7 +325,9 @@ fun SettingsScreen(
                     range = SimulationLimits.MIN_INTERVAL_MS.toFloat()..SimulationLimits.MAX_INTERVAL_MS.toFloat(),
                     steps = 7,
                     onChange = { valMs ->
-                        viewModel.updateSettings { it.copy(updateIntervalMs = (valMs / 250f).toLong() * 250L) }
+                        viewModel.updateSettings {
+                            it.copy(updateIntervalMs = kotlin.math.round(valMs / 250f).toLong() * 250L)
+                        }
                     }
                 )
 
@@ -359,7 +361,9 @@ fun SettingsScreen(
                     range = SimulationLimits.MIN_SPEED_KMH..SimulationLimits.MAX_SPEED_KMH,
                     onChange = { valSpd ->
                         viewModel.updateSettings { it.copy(defaultSpeedKmh = valSpd) }
-                        viewModel.updateJoystickSpeed(valSpd)
+                        if (state.liveSession.mode != com.example.data.model.SimulationMode.ROUTE) {
+                            viewModel.updateJoystickSpeed(valSpd)
+                        }
                     }
                 )
             }

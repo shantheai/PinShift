@@ -64,6 +64,8 @@ fun VirtualJoystick(
     var localKnobOffset by remember { mutableStateOf(Offset.Zero) }
     var isDragging by remember { mutableStateOf(false) }
     val cdJoystick = stringResource(R.string.cd_joystick)
+    val latestHeadingDeg by androidx.compose.runtime.rememberUpdatedState(headingDeg)
+    val latestOnVectorChanged by androidx.compose.runtime.rememberUpdatedState(onVectorChanged)
 
     Column(
         modifier = modifier,
@@ -132,6 +134,7 @@ fun VirtualJoystick(
                 .pointerInput(cruiseLocked) {
                     val center = Offset(size.width / 2f, size.height / 2f)
                     val maxRadius = size.width * 0.34f
+                    var lastHeading = latestHeadingDeg
                     detectDragGestures(
                         onDragStart = { start ->
                             isDragging = true
@@ -145,7 +148,8 @@ fun VirtualJoystick(
                                 (sin(angleRad) * clampedDist).toFloat()
                             )
                             val heading = ((Math.toDegrees(atan2(dx.toDouble(), (-dy).toDouble())) + 360.0) % 360.0).toFloat()
-                            onVectorChanged(heading, (clampedDist / maxRadius).coerceIn(0f, 1f))
+                            lastHeading = heading
+                            latestOnVectorChanged(heading, (clampedDist / maxRadius).coerceIn(0f, 1f))
                         },
                         onDrag = { change, _ ->
                             change.consume()
@@ -160,20 +164,21 @@ fun VirtualJoystick(
                             )
                             // Bearing: 0 deg = North (-Y), 90 deg = East (+X)
                             val heading = ((Math.toDegrees(atan2(dx.toDouble(), (-dy).toDouble())) + 360.0) % 360.0).toFloat()
-                            onVectorChanged(heading, (clampedDist / maxRadius).coerceIn(0f, 1f))
+                            lastHeading = heading
+                            latestOnVectorChanged(heading, (clampedDist / maxRadius).coerceIn(0f, 1f))
                         },
                         onDragEnd = {
                             isDragging = false
                             if (!cruiseLocked) {
                                 localKnobOffset = Offset.Zero
-                                onVectorChanged(headingDeg, 0f)
+                                latestOnVectorChanged(lastHeading, 0f)
                             }
                         },
                         onDragCancel = {
                             isDragging = false
                             if (!cruiseLocked) {
                                 localKnobOffset = Offset.Zero
-                                onVectorChanged(headingDeg, 0f)
+                                latestOnVectorChanged(lastHeading, 0f)
                             }
                         }
                     )
