@@ -226,21 +226,25 @@ fun SettingsScreen(
 
             // Map Style Card
             SettingsCard(title = "Map Appearance") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    MapTileStyle.entries.forEach { style ->
-                        FilterChip(
-                            selected = settings.mapStyle == style,
-                            onClick = { viewModel.updateSettings { it.copy(mapStyle = style) } },
-                            label = { Text(style.label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SignalCyanContainer,
-                                selectedLabelColor = SignalCyan
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MapTileStyle.entries.chunked(2).forEach { rowStyles ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowStyles.forEach { style ->
+                                FilterChip(
+                                    selected = settings.mapStyle == style,
+                                    onClick = { viewModel.updateSettings { it.copy(mapStyle = style) } },
+                                    label = { Text(style.label, maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = SignalCyanContainer,
+                                        selectedLabelColor = SignalCyan
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
                 }
             }

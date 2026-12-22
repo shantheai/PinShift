@@ -19,6 +19,8 @@ import com.example.data.model.SetupReadiness
 import com.example.data.model.SimulationMode
 import com.example.data.model.SimulationSettings
 import com.example.data.model.clampSpeedKmh
+import com.example.service.CurrentLocationProvider
+import com.example.service.CurrentLocationResult
 import com.example.service.MockSessionController
 import com.example.service.SetupChecker
 import com.example.util.GeoMath
@@ -45,9 +47,11 @@ data class MapCameraRequest(
 )
 
 data class MainUiState(
-    val selectedLat: Double = 40.7580,
-    val selectedLng: Double = -73.9855,
-    val selectedLabel: String = "Times Square, New York",
+    val selectedLat: Double = 20.5937,
+    val selectedLng: Double = 78.9629,
+    val selectedLabel: String = "India",
+    val deviceLocation: LatLngPoint? = null,
+    val isLocatingUser: Boolean = false,
     val isReverseGeocoding: Boolean = false,
     val selectedMode: SimulationMode = SimulationMode.STATIC,
     val joystickSpeedKmh: Float = 12f,
@@ -79,6 +83,7 @@ sealed interface UiEvent {
     data class ShowMessage(val message: String, val undoAction: (() -> Unit)? = null) : UiEvent
     data object NavigateToMap : UiEvent
     data object RequestNotificationPermission : UiEvent
+    data object RequestLocationPermission : UiEvent
 }
 
 private data class PendingHistoryRecord(
@@ -89,9 +94,11 @@ private data class PendingHistoryRecord(
 )
 
 private data class LocalScreenState(
-    val selectedLat: Double = 40.7580,
-    val selectedLng: Double = -73.9855,
-    val selectedLabel: String = "Times Square, New York",
+    val selectedLat: Double = 20.5937,
+    val selectedLng: Double = 78.9629,
+    val selectedLabel: String = "India",
+    val deviceLocation: LatLngPoint? = null,
+    val isLocatingUser: Boolean = false,
     val isReverseGeocoding: Boolean = false,
     val selectedMode: SimulationMode = SimulationMode.STATIC,
     val joystickSpeedKmh: Float = 12f,
@@ -128,8 +135,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var reverseGeocodeJob: Job? = null
     private var saveCoordJob: Job? = null
+    private var locateJob: Job? = null
     private var pendingHistory: PendingHistoryRecord? = null
     private var hasPromptedNotifications = false
+    private var pendingLocateAfterPermission = false
 
     val uiState: StateFlow<MainUiState> = combine(
         localState,
@@ -153,6 +162,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             selectedLat = local.selectedLat,
             selectedLng = local.selectedLng,
             selectedLabel = local.selectedLabel,
+            deviceLocation = local.deviceLocation,
+            isLocatingUser = local.isLocatingUser,
             isReverseGeocoding = local.isReverseGeocoding,
             selectedMode = local.selectedMode,
             joystickSpeedKmh = local.joystickSpeedKmh,
@@ -184,18 +195,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            val (lat, lng) = preferencesStore.lastCoordinateFlow.first()
+            val savedCoord = preferencesStore.lastCoordinateOrNullFlow.first()
             val settings = preferencesStore.settingsFlow.first()
-            localState.update {
-                it.copy(
-                    selectedLat = lat,
-                    selectedLng = lng,
-                    joystickSpeedKmh = settings.defaultSpeedKmh,
-                    cameraRequest = MapCameraRequest(lat, lng, zoom = 15.0)
-                )
-            }
             MockSessionController.configuredSpeedKmh = settings.defaultSpeedKmh
-            scheduleReverseGeocode(lat, lng)
+
+            if (savedCoord != null) {
+                val (lat, lng) = savedCoord
+                localState.update {
+                    it.copy(
+                        selectedLat = lat,
+                        selectedLng = lng,
+                        joystickSpeedKmh = settings.defaultSpeedKmh,
+                        cameraRequest = MapCameraRequest(lat, lng, zoom = 15.0)
+                    )
+                }
+                scheduleReverseGeocode(lat, lng)
+            } else {
+                localState.update {
+                    it.copy(joystickSpeedKmh = settings.defaultSpeedKmh)
+                }
+                // Auto-sync real device location on first launch if permission is already granted
+                if (CurrentLocationProvider.hasLocationPermission(app)) {
+                    locateCurrentPosition(app, showErrors = false)
+                }
+            }
         }
 
         // BUG-06 fix: write history only after MockLocationService confirms ACTIVE status
@@ -476,20 +499,75 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         MockSessionController.stop(context)
     }
 
-    fun recenterOnActiveOrSelected() {
+    fun recenterOrLocateCurrent(context: Context) {
         val live = MockSessionController.sessionState.value
-        val targetLat = if (live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED) {
-            live.currentLat
-        } else {
-            localState.value.selectedLat
+        if (live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED) {
+            localState.update {
+                it.copy(cameraRequest = MapCameraRequest(live.currentLat, live.currentLng, zoom = 16.0))
+            }
+            return
         }
-        val targetLng = if (live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED) {
-            live.currentLng
-        } else {
-            localState.value.selectedLng
+        if (!CurrentLocationProvider.hasLocationPermission(context)) {
+            pendingLocateAfterPermission = true
+            _events.tryEmit(UiEvent.RequestLocationPermission)
+            return
         }
-        localState.update {
-            it.copy(cameraRequest = MapCameraRequest(targetLat, targetLng, zoom = 16.0))
+        locateCurrentPosition(context, showErrors = true)
+    }
+
+    fun onLocationPermissionResult(context: Context, granted: Boolean) {
+        refreshSetupStatus()
+        if (granted) {
+            if (pendingLocateAfterPermission || localState.value.deviceLocation == null) {
+                pendingLocateAfterPermission = false
+                locateCurrentPosition(context, showErrors = true)
+            }
+        } else if (pendingLocateAfterPermission) {
+            pendingLocateAfterPermission = false
+            _events.tryEmit(UiEvent.ShowMessage("Grant location permission to jump to your current location."))
+        }
+    }
+
+    private fun locateCurrentPosition(context: Context, showErrors: Boolean) {
+        locateJob?.cancel()
+        locateJob = viewModelScope.launch {
+            localState.update { it.copy(isLocatingUser = true) }
+            when (val result = CurrentLocationProvider.fetchCurrentLocation(context)) {
+                is CurrentLocationResult.Success -> {
+                    val pt = result.point
+                    localState.update {
+                        it.copy(
+                            isLocatingUser = false,
+                            deviceLocation = pt,
+                            selectedLat = pt.latitude,
+                            selectedLng = pt.longitude,
+                            selectedLabel = GeoMath.formatCoord(pt.latitude, pt.longitude, 5),
+                            cameraRequest = MapCameraRequest(pt.latitude, pt.longitude, zoom = 16.0)
+                        )
+                    }
+                    scheduleLastCoordSave(pt.latitude, pt.longitude)
+                    scheduleReverseGeocode(pt.latitude, pt.longitude)
+                }
+                CurrentLocationResult.LocationDisabled -> {
+                    localState.update { it.copy(isLocatingUser = false) }
+                    if (showErrors) {
+                        _events.tryEmit(UiEvent.ShowMessage("Turn on Location (GPS) in device settings."))
+                    }
+                }
+                CurrentLocationResult.PermissionDenied -> {
+                    localState.update { it.copy(isLocatingUser = false) }
+                    if (showErrors) {
+                        pendingLocateAfterPermission = true
+                        _events.tryEmit(UiEvent.RequestLocationPermission)
+                    }
+                }
+                CurrentLocationResult.Unavailable -> {
+                    localState.update { it.copy(isLocatingUser = false) }
+                    if (showErrors) {
+                        _events.tryEmit(UiEvent.ShowMessage("Couldn't get a GPS fix yet. Try again in a moment."))
+                    }
+                }
+            }
         }
     }
 
@@ -696,11 +774,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Settings
     fun toggleMapStyle() {
         viewModelScope.launch {
+            val entries = MapTileStyle.entries
+            var nextStyle = MapTileStyle.STANDARD
             preferencesStore.updateSettings { s ->
-                s.copy(
-                    mapStyle = if (s.mapStyle == MapTileStyle.DARK) MapTileStyle.STANDARD else MapTileStyle.DARK
-                )
+                val nextIndex = (entries.indexOf(s.mapStyle) + 1) % entries.size
+                nextStyle = entries[nextIndex]
+                s.copy(mapStyle = nextStyle)
             }
+            _events.tryEmit(UiEvent.ShowMessage("Map: ${nextStyle.label}"))
         }
     }
 

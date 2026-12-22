@@ -26,7 +26,7 @@ private val Context.pinShiftDataStore: DataStore<Preferences> by preferencesData
 class PreferencesStore(private val context: Context) {
 
     private object Keys {
-        val MAP_STYLE = stringPreferencesKey("map_style")
+        val MAP_STYLE = stringPreferencesKey("map_style_v2")
         val UPDATE_INTERVAL_MS = longPreferencesKey("update_interval_ms")
         val ACCURACY_METERS = floatPreferencesKey("accuracy_meters")
         val ALTITUDE_METERS = doublePreferencesKey("altitude_meters")
@@ -82,9 +82,20 @@ class PreferencesStore(private val context: Context) {
             lat to lng
         }
 
+    val lastCoordinateOrNullFlow: Flow<Pair<Double, Double>?> = context.pinShiftDataStore.data
+        .catch { e ->
+            if (e is IOException) emit(emptyPreferences())
+            else throw e
+        }
+        .map { prefs ->
+            val lat = prefs[Keys.LAST_LAT]
+            val lng = prefs[Keys.LAST_LNG]
+            if (lat != null && lng != null) lat to lng else null
+        }
+
     private fun readSettings(prefs: Preferences): SimulationSettings {
-        val styleName = prefs[Keys.MAP_STYLE] ?: MapTileStyle.DARK.name
-        val style = runCatching { MapTileStyle.valueOf(styleName) }.getOrDefault(MapTileStyle.DARK)
+        val styleName = prefs[Keys.MAP_STYLE] ?: MapTileStyle.STANDARD.name
+        val style = runCatching { MapTileStyle.valueOf(styleName) }.getOrDefault(MapTileStyle.STANDARD)
         return SimulationSettings(
             mapStyle = style,
             updateIntervalMs = (prefs[Keys.UPDATE_INTERVAL_MS] ?: 1000L)

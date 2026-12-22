@@ -14,9 +14,11 @@ enum class LoopMode(val label: String) {
     PING_PONG("Ping-Pong")
 }
 
-enum class MapTileStyle(val label: String) {
-    DARK("Dark Tactical"),
-    STANDARD("Standard OSM")
+enum class MapTileStyle(val label: String, val attribution: String) {
+    STANDARD("Original OSM", "© OpenStreetMap contributors"),
+    STREET("Detailed Street", "Esri, HERE, Garmin, © OpenStreetMap"),
+    SATELLITE("Satellite", "Esri, Maxar, Earthstar Geographics"),
+    DARK("Dark Filter", "© OpenStreetMap contributors")
 }
 
 enum class LocationCategory(val label: String) {
@@ -81,7 +83,7 @@ data class SavedRoute(
 )
 
 data class SimulationSettings(
-    val mapStyle: MapTileStyle = MapTileStyle.DARK,
+    val mapStyle: MapTileStyle = MapTileStyle.STANDARD,
     val updateIntervalMs: Long = 1000L,
     val accuracyMeters: Float = 4.5f,
     val altitudeMeters: Double = 15.0,

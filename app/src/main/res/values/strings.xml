@@ -82,8 +82,8 @@
     <!-- Accessibility -->
     <string name="cd_center_reticle">Selected target location reticle</string>
     <string name="cd_bookmark_location">Save location to favorites</string>
-    <string name="cd_recenter_target">Recenter map on active location</string>
-    <string name="cd_toggle_map_style">Toggle dark or standard map style</string>
+    <string name="cd_recenter_target">Jump to current GPS location or active pin</string>
+    <string name="cd_toggle_map_style">Switch map layer</string>
     <string name="cd_zoom_in">Zoom in</string>
     <string name="cd_zoom_out">Zoom out</string>
     <string name="cd_close_search">Clear search</string>

@@ -34,8 +34,10 @@ import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.events.MapListener
 import org.osmdroid.events.ScrollEvent
 import org.osmdroid.events.ZoomEvent
+import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
@@ -55,6 +57,46 @@ class OsmMapHandle {
     }
 }
 
+private val ArcGisWorldStreetSource: OnlineTileSourceBase = object : OnlineTileSourceBase(
+    "ArcGIS_World_Street",
+    0,
+    19,
+    256,
+    ".jpg",
+    arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/"),
+    "Esri, HERE, Garmin, © OpenStreetMap contributors"
+) {
+    override fun getTileURLString(pMapTileIndex: Long): String {
+        val z = MapTileIndex.getZoom(pMapTileIndex)
+        val y = MapTileIndex.getY(pMapTileIndex)
+        val x = MapTileIndex.getX(pMapTileIndex)
+        return "$baseUrl$z/$y/$x"
+    }
+}
+
+private val ArcGisWorldImagerySource: OnlineTileSourceBase = object : OnlineTileSourceBase(
+    "ArcGIS_World_Imagery",
+    0,
+    19,
+    256,
+    ".jpg",
+    arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/"),
+    "Source: Esri, Maxar, Earthstar Geographics"
+) {
+    override fun getTileURLString(pMapTileIndex: Long): String {
+        val z = MapTileIndex.getZoom(pMapTileIndex)
+        val y = MapTileIndex.getY(pMapTileIndex)
+        val x = MapTileIndex.getX(pMapTileIndex)
+        return "$baseUrl$z/$y/$x"
+    }
+}
+
+private fun tileSourceFor(style: MapTileStyle) = when (style) {
+    MapTileStyle.STANDARD, MapTileStyle.DARK -> TileSourceFactory.MAPNIK
+    MapTileStyle.STREET -> ArcGisWorldStreetSource
+    MapTileStyle.SATELLITE -> ArcGisWorldImagerySource
+}
+
 private fun createObsidianCyanFilter(): ColorMatrixColorFilter {
     val desaturate = ColorMatrix().apply { setSaturation(0.28f) }
     val obsidianCyan = ColorMatrix(
@@ -70,8 +112,33 @@ private fun createObsidianCyanFilter(): ColorMatrixColorFilter {
 }
 
 private val StandardOsmBackground = android.graphics.Color.rgb(242, 239, 233)
+private val SatelliteBackground = android.graphics.Color.rgb(18, 26, 36)
 private val DarkGridLineColor = android.graphics.Color.rgb(24, 35, 48)
 private val StandardGridLineColor = android.graphics.Color.rgb(220, 216, 208)
+
+private fun applyMapStyle(
+    mapView: MapView,
+    style: MapTileStyle,
+    darkTileFilter: ColorMatrixColorFilter
+) {
+    val isDark = style == MapTileStyle.DARK
+    val isSatellite = style == MapTileStyle.SATELLITE
+    val nextSource = tileSourceFor(style)
+    if (mapView.tileProvider.tileSource.name() != nextSource.name()) {
+        mapView.setTileSource(nextSource)
+    }
+    mapView.overlayManager.tilesOverlay.setColorFilter(if (isDark) darkTileFilter else null)
+    val bg = when {
+        isDark -> VoidBlack.toArgb()
+        isSatellite -> SatelliteBackground
+        else -> StandardOsmBackground
+    }
+    val grid = if (isDark || isSatellite) DarkGridLineColor else StandardGridLineColor
+    mapView.overlayManager.tilesOverlay.loadingBackgroundColor = bg
+    mapView.overlayManager.tilesOverlay.loadingLineColor = grid
+    mapView.setBackgroundColor(bg)
+    mapView.invalidate()
+}
 
 @Composable
 fun OsmMapView(
@@ -80,6 +147,7 @@ fun OsmMapView(
     cameraRequest: MapCameraRequest?,
     draftWaypoints: List<LatLngPoint>,
     liveSession: LiveSessionState,
+    deviceLocation: LatLngPoint?,
     showRouteWaypoints: Boolean,
     onCameraRequestHandled: () -> Unit,
     onCenterChanged: (Double, Double, Boolean) -> Unit,
@@ -99,16 +167,17 @@ fun OsmMapView(
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             minZoomLevel = 3.0
             maxZoomLevel = 19.0
-            setTileSource(TileSourceFactory.MAPNIK)
-            val isDark = mapStyle == MapTileStyle.DARK
-            overlayManager.tilesOverlay.setColorFilter(if (isDark) darkTileFilter else null)
-            overlayManager.tilesOverlay.loadingBackgroundColor =
-                if (isDark) VoidBlack.toArgb() else StandardOsmBackground
-            overlayManager.tilesOverlay.loadingLineColor =
-                if (isDark) DarkGridLineColor else StandardGridLineColor
-            setBackgroundColor(if (isDark) VoidBlack.toArgb() else StandardOsmBackground)
+            setZoomRounding(true)
+            isHorizontalMapRepetitionEnabled = true
+            isVerticalMapRepetitionEnabled = false
+            // Crisp raster scaling: avoid full 3x DPI stretching blur while keeping street labels readable
+            setTilesScaledToDpi(false)
+            setTilesScaleFactor(1.35f)
+            setTileSource(tileSourceFor(mapStyle))
+            applyMapStyle(this, mapStyle, darkTileFilter)
             controller.setZoom(15.0)
-            controller.setCenter(GeoPoint(40.7580, -73.9855))
+            // Broad initial view until saved coordinate or real GPS sync arrives
+            controller.setCenter(GeoPoint(20.5937, 78.9629))
         }
     }
 
@@ -182,14 +251,7 @@ fun OsmMapView(
     }
 
     LaunchedEffect(mapStyle) {
-        val isDark = mapStyle == MapTileStyle.DARK
-        mapView.overlayManager.tilesOverlay.setColorFilter(if (isDark) darkTileFilter else null)
-        mapView.overlayManager.tilesOverlay.loadingBackgroundColor =
-            if (isDark) VoidBlack.toArgb() else StandardOsmBackground
-        mapView.overlayManager.tilesOverlay.loadingLineColor =
-            if (isDark) DarkGridLineColor else StandardGridLineColor
-        mapView.setBackgroundColor(if (isDark) VoidBlack.toArgb() else StandardOsmBackground)
-        mapView.invalidate()
+        applyMapStyle(mapView, mapStyle, darkTileFilter)
     }
 
     LaunchedEffect(cameraRequest?.token) {
@@ -226,6 +288,14 @@ fun OsmMapView(
         Marker(mapView).apply {
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             icon = activeBeaconDrawable
+            setInfoWindow(null)
+        }
+    }
+    val myLocationDrawable = remember(context) { createMyLocationDrawable(context) }
+    val myLocationMarker = remember {
+        Marker(mapView).apply {
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            icon = myLocationDrawable
             setInfoWindow(null)
         }
     }
@@ -271,6 +341,19 @@ fun OsmMapView(
         mapView.invalidate()
     }
 
+    // Show subtle blue current-location dot when device GPS fix is known and not spoofing
+    LaunchedEffect(isLive, deviceLocation) {
+        if (!isLive && deviceLocation != null) {
+            myLocationMarker.position = GeoPoint(deviceLocation.latitude, deviceLocation.longitude)
+            if (!mapView.overlays.contains(myLocationMarker)) {
+                mapView.overlays.add(myLocationMarker)
+            }
+        } else {
+            mapView.overlays.remove(myLocationMarker)
+        }
+        mapView.invalidate()
+    }
+
     // Reposition existing beacon & accuracy circle smoothly on each tick (zero bitmap churn!)
     LaunchedEffect(isLive, liveSession.currentLat, liveSession.currentLng, liveSession.accuracyMeters) {
         if (isLive) {
@@ -296,6 +379,34 @@ fun OsmMapView(
         factory = { mapView },
         modifier = modifier
     )
+}
+
+private fun createMyLocationDrawable(context: android.content.Context): BitmapDrawable {
+    val sizePx = 56
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val cx = sizePx / 2f
+    val cy = sizePx / 2f
+
+    val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(65, 26, 115, 232)
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(cx, cy, 24f, haloPaint)
+
+    val whiteRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(cx, cy, 13f, whiteRing)
+
+    val blueCore = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.rgb(26, 115, 232)
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(cx, cy, 9.5f, blueCore)
+
+    return BitmapDrawable(context.resources, bitmap)
 }
 
 private fun createBeaconDrawable(context: android.content.Context): BitmapDrawable {

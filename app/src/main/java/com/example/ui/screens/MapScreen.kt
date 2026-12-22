@@ -116,6 +116,7 @@ fun MapScreen(
             cameraRequest = state.cameraRequest,
             draftWaypoints = state.draftWaypoints,
             liveSession = state.liveSession,
+            deviceLocation = state.deviceLocation,
             showRouteWaypoints = state.selectedMode == SimulationMode.ROUTE,
             onCameraRequestHandled = viewModel::onCameraRequestHandled,
             onCenterChanged = viewModel::onMapTargetChanged,
@@ -282,7 +283,7 @@ fun MapScreen(
                 }
             }
 
-            // Live Status / Setup Pill Row
+            // Live Status / Setup Pill Row + subtle map attribution
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -290,8 +291,23 @@ fun MapScreen(
             ) {
                 StatusTelemetryPill(
                     state = state,
-                    onClick = { viewModel.setSetupSheetVisible(true) }
+                    onClick = { viewModel.setSetupSheetVisible(true) },
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = SurfaceDarkTranslucent
+                ) {
+                    Text(
+                        text = state.settings.mapStyle.attribution,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
 
             // Error Recovery Banner
@@ -362,8 +378,9 @@ fun MapScreen(
             MapRailButton(
                 icon = Icons.Default.MyLocation,
                 contentDescription = stringResource(R.string.cd_recenter_target),
-                onClick = viewModel::recenterOnActiveOrSelected,
+                onClick = { viewModel.recenterOrLocateCurrent(context) },
                 tint = if (isLive) RadarEmerald else SignalCyan,
+                isLoading = state.isLocatingUser,
                 testTag = "map_recenter_button"
             )
         }
@@ -429,7 +446,8 @@ fun MapScreen(
 @Composable
 private fun StatusTelemetryPill(
     state: MainUiState,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val live = state.liveSession
     val isReady = state.setupReadiness.isReadyToSpoof
@@ -471,7 +489,7 @@ private fun StatusTelemetryPill(
         shape = RoundedCornerShape(50),
         color = bg,
         border = BorderStroke(1.dp, border),
-        modifier = Modifier
+        modifier = modifier
             .height(48.dp)
             .semantics { contentDescription = cdStatus }
             .testTag("status_telemetry_pill")
@@ -512,6 +530,7 @@ private fun MapRailButton(
     contentDescription: String,
     onClick: () -> Unit,
     tint: Color = TextPrimary,
+    isLoading: Boolean = false,
     testTag: String
 ) {
     Surface(
@@ -525,12 +544,20 @@ private fun MapRailButton(
             .testTag(testTag)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = tint,
-                modifier = Modifier.size(22.dp)
-            )
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                    color = tint
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = tint,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
     }
 }

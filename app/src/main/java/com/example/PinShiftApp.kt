@@ -40,5 +40,9 @@ class PinShiftApp : Application() {
         val tileCache = File(osmdroidBase, "tiles").apply { mkdirs() }
         config.osmdroidBasePath = osmdroidBase
         config.osmdroidTileCache = tileCache
+        config.tileDownloadThreads = 4
+        config.tileDownloadMaxQueueSize = 40
+        config.tileFileSystemCacheMaxBytes = 250L * 1024L * 1024L
+        config.tileFileSystemCacheTrimBytes = 200L * 1024L * 1024L
     }
 }
