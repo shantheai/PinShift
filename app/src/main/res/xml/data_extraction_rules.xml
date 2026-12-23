@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Explicit Data Extraction rules for Android 12+ (SEC-02).
-     Cloud backup and device transfer intentionally preserve favorites, routes, and settings
-     while excluding cached map tiles and temporary files. -->
+<!-- Android 12+ Data Extraction rules:
+     Cloud backup is disabled so plaintext simulation history is never uploaded to Google Drive.
+     Direct encrypted device-to-device transfer preserves favorites, routes, and preferences. -->
 <data-extraction-rules>
     <cloud-backup>
-        <include domain="database" path="pinshift_local.db" />
-        <include domain="database" path="pinshift_local.db-wal" />
-        <include domain="database" path="pinshift_local.db-shm" />
-        <include domain="file" path="datastore/pinshift_settings.preferences_pb" />
+        <exclude domain="root" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="pinshift_local.db" />

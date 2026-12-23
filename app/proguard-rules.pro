@@ -4,25 +4,11 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# Required for Retrofit, Moshi, and Kotlin reflection/metadata
+# Required for Retrofit and KSP-generated Moshi adapters
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
 -keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations
 
-# Retrofit
--keepclassmembers,allowshrinking,allowobfuscation interface * {
-    @retrofit2.http.* <methods>;
-}
--dontwarn retrofit2.**
--keep class retrofit2.** { *; }
--dontwarn kotlin.Unit
--dontwarn org.codehaus.mojo.animal_sniffer.IgnoreJRERequirement
-
-# OkHttp
--dontwarn okhttp3.**
--dontwarn okio.**
--keep class okhttp3.** { *; }
-
-# Moshi & generated adapters
+# Moshi KSP-generated adapters (consumer rules handle Retrofit, OkHttp, Room, Play Services, DataStore)
 -keepclasseswithmembers class * {
     @com.squareup.moshi.Json <fields>;
 }
@@ -30,31 +16,14 @@
 -keep class **JsonAdapter {
     public <init>(com.squareup.moshi.Moshi);
 }
--keep class com.example.data.remote.** { *; }
--dontwarn com.squareup.moshi.**
 
-# Kotlin reflection used by KotlinJsonAdapterFactory fallback
--keep class kotlin.reflect.** { *; }
--keep class kotlin.Metadata { *; }
-
-# Room entities, DAOs, and database implementation
--keep class * extends androidx.room.RoomDatabase { *; }
--keep @androidx.room.Entity class * { *; }
--keep @androidx.room.Dao interface * { *; }
--keep class com.example.data.local.** { *; }
--keep class com.example.data.model.** { *; }
-
-# osmdroid
--keep class org.osmdroid.** { *; }
--dontwarn org.osmdroid.**
+# Suppress benign optional dependency warnings from third-party libraries
+-dontwarn kotlin.Unit
+-dontwarn org.codehaus.mojo.animal_sniffer.IgnoreJRERequirement
 -dontwarn org.apache.http.**
-
-# Google Play Services Location
--keep class com.google.android.gms.location.** { *; }
--keep class com.google.android.gms.common.** { *; }
+-dontwarn okio.**
+-dontwarn okhttp3.**
+-dontwarn retrofit2.**
+-dontwarn com.squareup.moshi.**
+-dontwarn org.osmdroid.**
 -dontwarn com.google.android.gms.**
-
-# AndroidX DataStore / Protobuf
--keepclassmembers class * extends androidx.datastore.preferences.protobuf.GeneratedMessageLite {
-    <fields>;
-}

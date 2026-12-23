@@ -13,6 +13,8 @@ import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -30,15 +32,17 @@ class MockLocationInjector(context: Context) {
 
     private val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
     private val providerLock = Any()
+    private val lifecycleMutex = Mutex()
     private val registeredProviders = mutableSetOf<String>()
 
     @Volatile
     private var fusedMockActive = false
 
     @SuppressLint("MissingPermission")
-    suspend fun initialize(): InjectionResult {
+    suspend fun initialize(): InjectionResult = lifecycleMutex.withLock {
         var anyLocationManagerSuccess = false
         var lastSecurityError: String? = null
+        synchronized(providerLock) { registeredProviders.clear() }
 
         for (provider in providers) {
             try {
@@ -87,7 +91,7 @@ class MockLocationInjector(context: Context) {
             Log.w(TAG, "FusedLocationProvider unavailable or failed to enter mock mode", e)
         }
 
-        return if (anyLocationManagerSuccess || fusedMockActive) {
+        if (anyLocationManagerSuccess || fusedMockActive) {
             InjectionResult.Success
         } else {
             InjectionResult.Error(
@@ -106,7 +110,11 @@ class MockLocationInjector(context: Context) {
         accuracyMeters: Float,
         bearingDeg: Float,
         speedMetersPerSec: Float
-    ): InjectionResult {
+    ): InjectionResult = lifecycleMutex.withLock {
+        if (!latitude.isFinite() || !longitude.isFinite()) {
+            return@withLock InjectionResult.Error("Invalid coordinates received (non-finite value).")
+        }
+
         val nowMs = System.currentTimeMillis()
         val elapsedNanos = SystemClock.elapsedRealtimeNanos()
         var pushedAny = false
@@ -159,7 +167,7 @@ class MockLocationInjector(context: Context) {
             }
         }
 
-        return when {
+        when {
             pushedAny -> InjectionResult.Success
             securityError != null -> InjectionResult.Error(securityError, isSecurityError = true)
             else -> InjectionResult.Error("No active mock location provider available.")
@@ -204,17 +212,24 @@ class MockLocationInjector(context: Context) {
         nowMs: Long,
         elapsedNanos: Long
     ): Location {
+        val safeLat = latitude.takeIf { it.isFinite() }?.coerceIn(-90.0, 90.0) ?: 0.0
+        val safeLng = longitude.takeIf { it.isFinite() }?.coerceIn(-180.0, 180.0) ?: 0.0
+        val safeAlt = altitudeMeters.takeIf { it.isFinite() } ?: 0.0
+        val safeAccuracy = accuracyMeters.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 5f
+        val safeBearing = bearingDeg.takeIf { it.isFinite() }?.let { ((it % 360f) + 360f) % 360f } ?: 0f
+        val safeSpeed = speedMetersPerSec.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
+
         return Location(provider).apply {
-            this.latitude = latitude
-            this.longitude = longitude
-            this.altitude = altitudeMeters
-            this.accuracy = accuracyMeters.coerceAtLeast(1f)
-            this.bearing = ((bearingDeg % 360f) + 360f) % 360f
-            this.speed = speedMetersPerSec.coerceAtLeast(0f)
+            this.latitude = safeLat
+            this.longitude = safeLng
+            this.altitude = safeAlt
+            this.accuracy = safeAccuracy
+            this.bearing = safeBearing
+            this.speed = safeSpeed
             this.time = nowMs
             this.elapsedRealtimeNanos = elapsedNanos
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                this.verticalAccuracyMeters = (accuracyMeters * 1.4f).coerceAtLeast(1.5f)
+                this.verticalAccuracyMeters = (safeAccuracy * 1.4f).coerceAtLeast(1.5f)
                 this.speedAccuracyMetersPerSecond = 0.5f
                 this.bearingAccuracyDegrees = 3.0f
             }

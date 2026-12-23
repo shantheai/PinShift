@@ -226,12 +226,21 @@ private fun RouteCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${route.waypoints.size} stops • ${GeoMath.formatDistance(route.totalDistanceMeters)} • ${route.speedKmh.toInt()} km/h",
+                        text = stringResource(
+                            R.string.route_card_stats,
+                            route.waypoints.size,
+                            GeoMath.formatDistance(route.totalDistanceMeters),
+                            route.speedKmh.toInt()
+                        ),
                         style = MonoTelemetrySmall,
                         color = SignalCyan
                     )
                     Text(
-                        text = "Mode: ${route.loopMode.label} • ETA ${GeoMath.formatEta(route.totalDistanceMeters, route.speedKmh)}",
+                        text = stringResource(
+                            R.string.route_card_meta,
+                            route.loopMode.label,
+                            GeoMath.formatEta(route.totalDistanceMeters, route.speedKmh)
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )

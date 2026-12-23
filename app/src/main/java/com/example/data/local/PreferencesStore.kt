@@ -51,36 +51,28 @@ class PreferencesStore(private val context: Context) {
             prefs[Keys.MAP_STYLE] = next.mapStyle.name
             prefs[Keys.UPDATE_INTERVAL_MS] = next.updateIntervalMs
                 .coerceIn(SimulationLimits.MIN_INTERVAL_MS, SimulationLimits.MAX_INTERVAL_MS)
-            prefs[Keys.ACCURACY_METERS] = next.accuracyMeters
+            prefs[Keys.ACCURACY_METERS] = (next.accuracyMeters.takeIf { it.isFinite() } ?: 4.5f)
                 .coerceIn(SimulationLimits.MIN_ACCURACY_METERS, SimulationLimits.MAX_ACCURACY_METERS)
-            prefs[Keys.ALTITUDE_METERS] = next.altitudeMeters
+            prefs[Keys.ALTITUDE_METERS] = (next.altitudeMeters.takeIf { it.isFinite() } ?: 15.0)
                 .coerceIn(0.0, SimulationLimits.MAX_ALTITUDE_METERS.toDouble())
             prefs[Keys.ENABLE_DRIFT] = next.enableDrift
-            prefs[Keys.DRIFT_RADIUS_METERS] = next.driftRadiusMeters
+            prefs[Keys.DRIFT_RADIUS_METERS] = (next.driftRadiusMeters.takeIf { it.isFinite() } ?: 2.5f)
                 .coerceIn(SimulationLimits.MIN_DRIFT_METERS, SimulationLimits.MAX_DRIFT_METERS)
-            prefs[Keys.DEFAULT_SPEED_KMH] = next.defaultSpeedKmh
+            prefs[Keys.DEFAULT_SPEED_KMH] = (next.defaultSpeedKmh.takeIf { it.isFinite() } ?: 12f)
                 .coerceIn(SimulationLimits.MIN_SPEED_KMH, SimulationLimits.MAX_SPEED_KMH)
             prefs[Keys.ENABLE_REVERSE_GEOCODING] = next.enableReverseGeocoding
         }
     }
 
     suspend fun saveLastCoordinate(lat: Double, lng: Double) {
+        if (!lat.isFinite() || !lng.isFinite() || lat !in -90.0..90.0 || lng !in -180.0..180.0) {
+            return
+        }
         context.pinShiftDataStore.edit { prefs ->
             prefs[Keys.LAST_LAT] = lat
             prefs[Keys.LAST_LNG] = lng
         }
     }
-
-    val lastCoordinateFlow: Flow<Pair<Double, Double>> = context.pinShiftDataStore.data
-        .catch { e ->
-            if (e is IOException) emit(emptyPreferences())
-            else throw e
-        }
-        .map { prefs ->
-            val lat = prefs[Keys.LAST_LAT] ?: 40.7580
-            val lng = prefs[Keys.LAST_LNG] ?: -73.9855
-            lat to lng
-        }
 
     val lastCoordinateOrNullFlow: Flow<Pair<Double, Double>?> = context.pinShiftDataStore.data
         .catch { e ->
@@ -90,7 +82,13 @@ class PreferencesStore(private val context: Context) {
         .map { prefs ->
             val lat = prefs[Keys.LAST_LAT]
             val lng = prefs[Keys.LAST_LNG]
-            if (lat != null && lng != null) lat to lng else null
+            if (lat != null && lng != null && lat.isFinite() && lng.isFinite() &&
+                lat in -90.0..90.0 && lng in -180.0..180.0
+            ) {
+                lat to lng
+            } else {
+                null
+            }
         }
 
     private fun readSettings(prefs: Preferences): SimulationSettings {
@@ -100,14 +98,14 @@ class PreferencesStore(private val context: Context) {
             mapStyle = style,
             updateIntervalMs = (prefs[Keys.UPDATE_INTERVAL_MS] ?: 1000L)
                 .coerceIn(SimulationLimits.MIN_INTERVAL_MS, SimulationLimits.MAX_INTERVAL_MS),
-            accuracyMeters = (prefs[Keys.ACCURACY_METERS] ?: 4.5f)
+            accuracyMeters = (prefs[Keys.ACCURACY_METERS]?.takeIf { it.isFinite() } ?: 4.5f)
                 .coerceIn(SimulationLimits.MIN_ACCURACY_METERS, SimulationLimits.MAX_ACCURACY_METERS),
-            altitudeMeters = (prefs[Keys.ALTITUDE_METERS] ?: 15.0)
+            altitudeMeters = (prefs[Keys.ALTITUDE_METERS]?.takeIf { it.isFinite() } ?: 15.0)
                 .coerceIn(0.0, SimulationLimits.MAX_ALTITUDE_METERS.toDouble()),
             enableDrift = prefs[Keys.ENABLE_DRIFT] ?: true,
-            driftRadiusMeters = (prefs[Keys.DRIFT_RADIUS_METERS] ?: 2.5f)
+            driftRadiusMeters = (prefs[Keys.DRIFT_RADIUS_METERS]?.takeIf { it.isFinite() } ?: 2.5f)
                 .coerceIn(SimulationLimits.MIN_DRIFT_METERS, SimulationLimits.MAX_DRIFT_METERS),
-            defaultSpeedKmh = (prefs[Keys.DEFAULT_SPEED_KMH] ?: 12f)
+            defaultSpeedKmh = (prefs[Keys.DEFAULT_SPEED_KMH]?.takeIf { it.isFinite() } ?: 12f)
                 .coerceIn(SimulationLimits.MIN_SPEED_KMH, SimulationLimits.MAX_SPEED_KMH),
             enableReverseGeocoding = prefs[Keys.ENABLE_REVERSE_GEOCODING] ?: true
         )

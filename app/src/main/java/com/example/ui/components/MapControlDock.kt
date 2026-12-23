@@ -1,10 +1,13 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -28,6 +31,8 @@ import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -49,18 +54,26 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.model.LoopMode
 import com.example.data.model.SessionStatus
 import com.example.data.model.SimulationMode
+import com.example.service.MockSessionController
 import com.example.ui.MainUiState
 import com.example.ui.theme.AlertCoral
 import com.example.ui.theme.HairlineBorder
@@ -77,6 +90,7 @@ import com.example.ui.theme.TextOnAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.GeoMath
+import com.example.util.SimulationLimits
 
 @Composable
 fun MapControlDock(
@@ -96,9 +110,16 @@ fun MapControlDock(
     onSaveRouteClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isLive = state.liveSession.status == SessionStatus.ACTIVE ||
-        state.liveSession.status == SessionStatus.PAUSED
-    val isPaused = state.liveSession.status == SessionStatus.PAUSED
+    val liveSession by MockSessionController.sessionState.collectAsStateWithLifecycle()
+    val isLive = liveSession.status == SessionStatus.ACTIVE ||
+        liveSession.status == SessionStatus.PAUSED
+    val isPaused = liveSession.status == SessionStatus.PAUSED
+
+    // Collapse to a compact 64dp live pill when spoofing starts to keep the map clear
+    var isCollapsed by remember { mutableStateOf(false) }
+    LaunchedEffect(isLive) {
+        isCollapsed = isLive
+    }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -110,186 +131,281 @@ fun MapControlDock(
         ),
         shadowElevation = 10.dp
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Segmented Mode Selector
+        if (isLive && isCollapsed) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SurfaceElevated, RoundedCornerShape(14.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .height(64.dp)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ModeSegmentTab(
-                    label = stringResource(R.string.mode_static),
-                    icon = Icons.Default.PushPin,
-                    selected = state.selectedMode == SimulationMode.STATIC,
-                    onClick = { onSelectMode(SimulationMode.STATIC) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("mode_tab_static")
-                )
-                ModeSegmentTab(
-                    label = stringResource(R.string.mode_joystick),
-                    icon = Icons.Default.Gamepad,
-                    selected = state.selectedMode == SimulationMode.JOYSTICK,
-                    onClick = { onSelectMode(SimulationMode.JOYSTICK) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("mode_tab_joystick")
-                )
-                ModeSegmentTab(
-                    label = stringResource(R.string.mode_route),
-                    icon = Icons.Default.AltRoute,
-                    selected = state.selectedMode == SimulationMode.ROUTE,
-                    onClick = { onSelectMode(SimulationMode.ROUTE) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("mode_tab_route")
-                )
-            }
-
-            // Mode-Specific Content
-            AnimatedContent(
-                targetState = state.selectedMode,
-                transitionSpec = {
-                    fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
-                        fadeOut(spring(stiffness = Spring.StiffnessMediumLow))
-                },
-                label = "mode_dock_content"
-            ) { mode ->
-                when (mode) {
-                    SimulationMode.STATIC -> StaticDockContent(
-                        label = if (isLive) state.liveSession.label else state.selectedLabel,
-                        lat = if (isLive) state.liveSession.currentLat else state.selectedLat,
-                        lng = if (isLive) state.liveSession.currentLng else state.selectedLng,
-                        accuracyMeters = if (isLive) state.liveSession.accuracyMeters else state.settings.accuracyMeters,
-                        driftEnabled = state.settings.enableDrift,
-                        onBookmark = onBookmarkClick,
-                        onCopy = onCopyCoords,
-                        onShare = onShareCoords
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = liveSession.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-
-                    SimulationMode.JOYSTICK -> JoystickDockContent(
-                        speedKmh = state.joystickSpeedKmh,
-                        activeHeading = state.liveSession.bearing,
-                        activeSpeed = state.liveSession.speedKmh,
-                        isLive = isLive,
-                        onSpeedChanged = onJoystickSpeedChanged
+                    Text(
+                        text = GeoMath.formatCoord(liveSession.currentLat, liveSession.currentLng, 5),
+                        style = MonoTelemetrySmall,
+                        color = if (isPaused) TextSecondary else RadarEmerald,
+                        maxLines = 1
                     )
+                }
 
-                    SimulationMode.ROUTE -> RouteDockContent(
-                        waypointCount = state.draftWaypoints.size,
-                        distanceMeters = state.draftRouteDistanceMeters,
-                        speedKmh = state.draftRouteSpeedKmh,
-                        loopMode = state.draftLoopMode,
-                        isLiveRoute = isLive && state.liveSession.mode == SimulationMode.ROUTE,
-                        progress = state.liveSession.routeProgress,
-                        coveredMeters = state.liveSession.routeDistanceCoveredMeters,
-                        totalMeters = state.liveSession.routeTotalDistanceMeters,
-                        onSpeedChanged = onRouteSpeedChanged,
-                        onLoopModeChanged = onLoopModeChanged,
-                        onUndo = onUndoWaypoint,
-                        onClear = onClearWaypoints,
-                        onSave = onSaveRouteClick
+                IconButton(
+                    onClick = onPauseResume,
+                    modifier = Modifier.testTag("pause_resume_button")
+                ) {
+                    Icon(
+                        imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                        contentDescription = stringResource(if (isPaused) R.string.action_resume else R.string.action_pause),
+                        tint = if (isPaused) RadarEmerald else SignalCyan
+                    )
+                }
+
+                Button(
+                    onClick = onStopSimulation,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AlertCoral,
+                        contentColor = TextOnAccent
+                    ),
+                    modifier = Modifier
+                        .height(44.dp)
+                        .testTag("stop_spoofing_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Stop,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.action_stop),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+
+                IconButton(
+                    onClick = { isCollapsed = false },
+                    modifier = Modifier.testTag("expand_dock_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ExpandLess,
+                        contentDescription = stringResource(R.string.action_expand_controls),
+                        tint = TextSecondary
                     )
                 }
             }
-
-            // Primary Action Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (isLive) {
-                    OutlinedButton(
-                        onClick = onPauseResume,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, HairlineBorderBright),
+                // Segmented Mode Selector (+ collapse button while live)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
-                            .testTag("pause_resume_button")
+                            .background(SurfaceElevated, RoundedCornerShape(14.dp))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                            contentDescription = null,
-                            tint = if (isPaused) RadarEmerald else SignalCyan,
-                            modifier = Modifier.size(20.dp)
+                        ModeSegmentTab(
+                            label = stringResource(R.string.mode_static),
+                            icon = Icons.Default.PushPin,
+                            selected = state.selectedMode == SimulationMode.STATIC,
+                            onClick = { onSelectMode(SimulationMode.STATIC) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("mode_tab_static")
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(if (isPaused) R.string.action_resume else R.string.action_pause),
-                            color = TextPrimary,
-                            style = MaterialTheme.typography.labelLarge
+                        ModeSegmentTab(
+                            label = stringResource(R.string.mode_joystick),
+                            icon = Icons.Default.Gamepad,
+                            selected = state.selectedMode == SimulationMode.JOYSTICK,
+                            onClick = { onSelectMode(SimulationMode.JOYSTICK) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("mode_tab_joystick")
+                        )
+                        ModeSegmentTab(
+                            label = stringResource(R.string.mode_route),
+                            icon = Icons.Default.AltRoute,
+                            selected = state.selectedMode == SimulationMode.ROUTE,
+                            onClick = { onSelectMode(SimulationMode.ROUTE) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("mode_tab_route")
                         )
                     }
 
-                    Button(
-                        onClick = onStopSimulation,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AlertCoral,
-                            contentColor = TextPrimary
-                        ),
-                        modifier = Modifier
-                            .weight(1.2f)
-                            .height(48.dp)
-                            .testTag("stop_spoofing_button")
+                    AnimatedVisibility(
+                        visible = isLive,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Stop,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.action_stop_spoofing),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                } else {
-                    val ctaText = when (state.selectedMode) {
-                        SimulationMode.STATIC -> stringResource(R.string.action_start_spoofing)
-                        SimulationMode.JOYSTICK -> stringResource(R.string.action_start_joystick)
-                        SimulationMode.ROUTE -> if (state.draftWaypoints.size >= 2) {
-                            stringResource(R.string.action_start_route_count, state.draftWaypoints.size)
-                        } else {
-                            stringResource(R.string.action_tap_map_stops)
+                        IconButton(
+                            onClick = { isCollapsed = true },
+                            modifier = Modifier.testTag("collapse_dock_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ExpandMore,
+                                contentDescription = stringResource(R.string.action_collapse_controls),
+                                tint = TextSecondary
+                            )
                         }
                     }
-                    val routeNeedsStops = state.selectedMode == SimulationMode.ROUTE && state.draftWaypoints.size < 2
+                }
 
-                    Button(
-                        onClick = onStartSimulation,
-                        enabled = !routeNeedsStops,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = RadarEmerald,
-                            contentColor = TextOnAccent,
-                            disabledContainerColor = SurfaceHigh,
-                            disabledContentColor = TextSecondary
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("start_spoofing_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp)
+                // Mode-Specific Content
+                AnimatedContent(
+                    targetState = state.selectedMode,
+                    transitionSpec = {
+                        fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
+                            fadeOut(spring(stiffness = Spring.StiffnessMediumLow))
+                    },
+                    label = "mode_dock_content"
+                ) { mode ->
+                    when (mode) {
+                        SimulationMode.STATIC -> StaticDockContent(
+                            label = if (isLive) liveSession.label else state.selectedLabel,
+                            lat = if (isLive) liveSession.currentLat else state.selectedLat,
+                            lng = if (isLive) liveSession.currentLng else state.selectedLng,
+                            accuracyMeters = if (isLive) liveSession.accuracyMeters else state.settings.accuracyMeters,
+                            driftEnabled = state.settings.enableDrift,
+                            onBookmark = onBookmarkClick,
+                            onCopy = onCopyCoords,
+                            onShare = onShareCoords
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = ctaText,
-                            style = MaterialTheme.typography.titleSmall
+
+                        SimulationMode.JOYSTICK -> JoystickDockContent(
+                            speedKmh = state.joystickSpeedKmh,
+                            activeHeading = liveSession.bearing,
+                            activeSpeed = liveSession.speedKmh,
+                            isLive = isLive,
+                            onSpeedChanged = onJoystickSpeedChanged
                         )
+
+                        SimulationMode.ROUTE -> RouteDockContent(
+                            waypointCount = state.draftWaypoints.size,
+                            distanceMeters = state.draftRouteDistanceMeters,
+                            speedKmh = state.draftRouteSpeedKmh,
+                            loopMode = state.draftLoopMode,
+                            isLiveRoute = isLive && liveSession.mode == SimulationMode.ROUTE,
+                            progress = liveSession.routeProgress,
+                            coveredMeters = liveSession.routeDistanceCoveredMeters,
+                            totalMeters = liveSession.routeTotalDistanceMeters,
+                            onSpeedChanged = onRouteSpeedChanged,
+                            onLoopModeChanged = onLoopModeChanged,
+                            onUndo = onUndoWaypoint,
+                            onClear = onClearWaypoints,
+                            onSave = onSaveRouteClick
+                        )
+                    }
+                }
+
+                // Primary Action Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isLive) {
+                        OutlinedButton(
+                            onClick = onPauseResume,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, HairlineBorderBright),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("pause_resume_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                contentDescription = null,
+                                tint = if (isPaused) RadarEmerald else SignalCyan,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(if (isPaused) R.string.action_resume else R.string.action_pause),
+                                color = TextPrimary,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+
+                        Button(
+                            onClick = onStopSimulation,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AlertCoral,
+                                contentColor = TextOnAccent
+                            ),
+                            modifier = Modifier
+                                .weight(1.2f)
+                                .height(48.dp)
+                                .testTag("stop_spoofing_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Stop,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.action_stop_spoofing),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    } else {
+                        val ctaText = when (state.selectedMode) {
+                            SimulationMode.STATIC -> stringResource(R.string.action_start_spoofing)
+                            SimulationMode.JOYSTICK -> stringResource(R.string.action_start_joystick)
+                            SimulationMode.ROUTE -> if (state.draftWaypoints.size >= 2) {
+                                stringResource(R.string.action_start_route_count, state.draftWaypoints.size)
+                            } else {
+                                stringResource(R.string.action_tap_map_stops)
+                            }
+                        }
+                        val routeNeedsStops = state.selectedMode == SimulationMode.ROUTE && state.draftWaypoints.size < 2
+
+                        Button(
+                            onClick = onStartSimulation,
+                            enabled = !routeNeedsStops,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = RadarEmerald,
+                                contentColor = TextOnAccent,
+                                disabledContainerColor = SurfaceHigh,
+                                disabledContentColor = TextSecondary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("start_spoofing_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = ctaText,
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
                     }
                 }
             }
@@ -305,7 +421,7 @@ private fun ModeSegmentTab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bg = if (selected) SignalCyanContainer else androidx.compose.ui.graphics.Color.Transparent
+    val bg = if (selected) SignalCyanContainer else Color.Transparent
     val fg = if (selected) SignalCyan else TextSecondary
 
     Box(
@@ -365,8 +481,12 @@ private fun StaticDockContent(
                 style = MonoTelemetryMedium,
                 color = SignalCyan
             )
+            val accFormatted = GeoMath.formatDecimal(accuracyMeters.toDouble(), 1)
             Text(
-                text = "Acc ±${GeoMath.formatDecimal(accuracyMeters.toDouble(), 1)}m • ${if (driftEnabled) "Natural drift ON" else "Exact lock"}",
+                text = stringResource(
+                    if (driftEnabled) R.string.dock_accuracy_drift else R.string.dock_accuracy_locked,
+                    accFormatted
+                ),
                 style = MonoTelemetrySmall,
                 color = TextSecondary
             )
@@ -424,27 +544,37 @@ private fun JoystickDockContent(
         ) {
             Text(
                 text = if (isLive) {
-                    "Live Speed: ${GeoMath.formatDecimal(activeSpeed.toDouble(), 1)} km/h"
+                    stringResource(R.string.dock_live_speed, GeoMath.formatDecimal(activeSpeed.toDouble(), 1))
                 } else {
-                    "Target Speed: ${speedKmh.toInt()} km/h"
+                    stringResource(R.string.dock_target_speed, speedKmh.toInt())
                 },
                 style = MonoTelemetryMedium,
                 color = SignalCyan
             )
             Text(
-                text = "HDG ${GeoMath.bearingToCompass(activeHeading)} ${activeHeading.toInt()}°",
+                text = stringResource(
+                    R.string.dock_heading,
+                    GeoMath.bearingToCompass(activeHeading),
+                    activeHeading.toInt()
+                ),
                 style = MonoTelemetrySmall,
                 color = TextSecondary
             )
         }
 
+        val presets = listOf(
+            stringResource(R.string.speed_preset_walk) to 5f,
+            stringResource(R.string.speed_preset_jog) to 10f,
+            stringResource(R.string.speed_preset_bike) to 18f,
+            stringResource(R.string.speed_preset_drive) to 50f
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf("Walk 5" to 5f, "Jog 10" to 10f, "Bike 18" to 18f, "Drive 50" to 50f).forEach { (label, valKmh) ->
+            presets.forEach { (label, valKmh) ->
                 FilterChip(
                     selected = kotlin.math.abs(speedKmh - valKmh) < 1f,
                     onClick = { onSpeedChanged(valKmh) },
@@ -460,11 +590,11 @@ private fun JoystickDockContent(
 
         Slider(
             value = speedKmh.coerceIn(
-                com.example.util.SimulationLimits.MIN_SPEED_KMH,
-                com.example.util.SimulationLimits.MAX_SPEED_KMH
+                SimulationLimits.MIN_SPEED_KMH,
+                SimulationLimits.MAX_SPEED_KMH
             ),
             onValueChange = onSpeedChanged,
-            valueRange = com.example.util.SimulationLimits.MIN_SPEED_KMH..com.example.util.SimulationLimits.MAX_SPEED_KMH,
+            valueRange = SimulationLimits.MIN_SPEED_KMH..SimulationLimits.MAX_SPEED_KMH,
             colors = SliderDefaults.colors(
                 thumbColor = SignalCyan,
                 activeTrackColor = SignalCyan,
@@ -500,9 +630,14 @@ private fun RouteDockContent(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = if (waypointCount == 0) {
-                        "Tap map to place waypoints"
+                        stringResource(R.string.dock_route_hint)
                     } else {
-                        "$waypointCount stops • ${GeoMath.formatDistance(distanceMeters)} • ETA ${GeoMath.formatEta(distanceMeters, speedKmh)}"
+                        stringResource(
+                            R.string.dock_route_summary,
+                            waypointCount,
+                            GeoMath.formatDistance(distanceMeters),
+                            GeoMath.formatEta(distanceMeters, speedKmh)
+                        )
                     },
                     style = MonoTelemetryMedium,
                     color = if (waypointCount >= 2) SignalCyan else TextSecondary,
@@ -510,7 +645,7 @@ private fun RouteDockContent(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Speed ${speedKmh.toInt()} km/h",
+                    text = stringResource(R.string.dock_route_speed, speedKmh.toInt()),
                     style = MonoTelemetrySmall,
                     color = TextSecondary
                 )
@@ -547,7 +682,7 @@ private fun RouteDockContent(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Save,
-                        contentDescription = "Save route",
+                        contentDescription = stringResource(R.string.action_save_route),
                         tint = if (waypointCount >= 2) RadarEmerald else TextSecondary.copy(alpha = 0.4f),
                         modifier = Modifier.size(20.dp)
                     )
@@ -593,11 +728,11 @@ private fun RouteDockContent(
             }
             Slider(
                 value = speedKmh.coerceIn(
-                    com.example.util.SimulationLimits.MIN_SPEED_KMH,
-                    com.example.util.SimulationLimits.MAX_SPEED_KMH
+                    SimulationLimits.MIN_SPEED_KMH,
+                    SimulationLimits.MAX_SPEED_KMH
                 ),
                 onValueChange = onSpeedChanged,
-                valueRange = com.example.util.SimulationLimits.MIN_SPEED_KMH..com.example.util.SimulationLimits.MAX_SPEED_KMH,
+                valueRange = SimulationLimits.MIN_SPEED_KMH..SimulationLimits.MAX_SPEED_KMH,
                 colors = SliderDefaults.colors(
                     thumbColor = SignalCyan,
                     activeTrackColor = SignalCyan,

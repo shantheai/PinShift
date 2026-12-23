@@ -12,8 +12,10 @@ import android.view.MotionEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -21,11 +23,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.LatLngPoint
-import com.example.data.model.LiveSessionState
 import com.example.data.model.MapTileStyle
 import com.example.data.model.SessionStatus
 import com.example.data.model.SimulationMode
+import com.example.service.MockSessionController
 import com.example.ui.MapCameraRequest
 import com.example.ui.theme.RadarEmerald
 import com.example.ui.theme.SignalCyan
@@ -146,16 +149,18 @@ fun OsmMapView(
     mapStyle: MapTileStyle,
     cameraRequest: MapCameraRequest?,
     draftWaypoints: List<LatLngPoint>,
-    liveSession: LiveSessionState,
     deviceLocation: LatLngPoint?,
     showRouteWaypoints: Boolean,
     onCameraRequestHandled: () -> Unit,
     onCenterChanged: (Double, Double, Boolean) -> Unit,
     onMapTapped: (Double, Double) -> Unit,
+    onWaypointJump: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val liveSession by MockSessionController.sessionState.collectAsStateWithLifecycle()
+    val latestOnWaypointJump by rememberUpdatedState(onWaypointJump)
 
     val darkTileFilter = remember { createObsidianCyanFilter() }
     // BUG-04 fix: track programmatic flight window so animateTo never misclassifies as user pan
@@ -337,6 +342,18 @@ fun OsmMapView(
                     isEnd = idx == displayedRoutePoints.lastIndex
                 )
                 setInfoWindow(null)
+                setOnMarkerClickListener { _, _ ->
+                    val current = MockSessionController.sessionState.value
+                    val liveRoute = (current.status == SessionStatus.ACTIVE || current.status == SessionStatus.PAUSED) &&
+                        current.mode == SimulationMode.ROUTE
+                    if (liveRoute) {
+                        MockSessionController.requestJumpToWaypoint(idx)
+                        latestOnWaypointJump(idx + 1)
+                        true
+                    } else {
+                        false
+                    }
+                }
             }
             waypointMarkers.add(marker)
             mapView.overlays.add(marker)

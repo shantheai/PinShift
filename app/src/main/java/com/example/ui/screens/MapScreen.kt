@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,7 +28,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -55,12 +53,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -70,9 +70,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.model.SessionStatus
+import com.example.data.model.SetupReadiness
 import com.example.data.model.SimulationMode
+import com.example.service.MockSessionController
 import com.example.ui.MainUiState
 import com.example.ui.MainViewModel
 import com.example.ui.components.MapControlDock
@@ -103,20 +106,17 @@ fun MapScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val focusManager = LocalFocusManager.current
     val mapHandle = remember { OsmMapHandle() }
 
-    val isLive = state.liveSession.status == SessionStatus.ACTIVE ||
-        state.liveSession.status == SessionStatus.PAUSED
-
     Box(modifier = modifier.fillMaxSize()) {
-        // Full-bleed interactive OpenStreetMap Canvas
+        // Full-bleed interactive OpenStreetMap Canvas (collects liveSession locally)
         OsmMapView(
             mapHandle = mapHandle,
             mapStyle = state.settings.mapStyle,
             cameraRequest = state.cameraRequest,
             draftWaypoints = state.draftWaypoints,
-            liveSession = state.liveSession,
             deviceLocation = state.deviceLocation,
             showRouteWaypoints = state.selectedMode == SimulationMode.ROUTE,
             onCameraRequestHandled = viewModel::onCameraRequestHandled,
@@ -125,17 +125,17 @@ fun MapScreen(
                 focusManager.clearFocus()
                 viewModel.onMapTapped(lat, lng)
             },
+            onWaypointJump = { stopNumber ->
+                onShowMessage(resources.getString(R.string.dock_waypoint_jump_hint, stopNumber))
+            },
             modifier = Modifier.fillMaxSize()
         )
 
-        // Centered precision crosshair reticle (hidden only when live joystick is steering away)
-        if (!isLive || state.selectedMode == SimulationMode.STATIC) {
-            CenterTargetReticle(
-                isActive = isLive,
-                isRouteMode = state.selectedMode == SimulationMode.ROUTE,
-                modifier = Modifier.align(Alignment.Center)
-            )
-        }
+        // Centered precision crosshair reticle
+        LiveCenterReticle(
+            selectedMode = state.selectedMode,
+            modifier = Modifier.align(Alignment.Center)
+        )
 
         // Top Floating HUD: Search Bar + Live Status / Setup Pill + Error Banner
         Column(
@@ -295,7 +295,7 @@ fun MapScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StatusTelemetryPill(
-                    state = state,
+                    setupReadiness = state.setupReadiness,
                     onClick = { viewModel.setSetupSheetVisible(true) },
                     modifier = Modifier.weight(1f, fill = false)
                 )
@@ -316,79 +316,26 @@ fun MapScreen(
             }
 
             // Error Recovery Banner
-            AnimatedVisibility(visible = state.liveSession.status == SessionStatus.ERROR && state.liveSession.errorMessage != null) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = AlertCoralContainer,
-                    border = BorderStroke(1.dp, AlertCoral.copy(alpha = 0.6f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ErrorOutline,
-                            contentDescription = null,
-                            tint = AlertCoral,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = state.liveSession.errorMessage.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(
-                            onClick = {
-                                viewModel.dismissSimulationError()
-                                viewModel.setSetupSheetVisible(true)
-                            }
-                        ) {
-                            Text("Fix", color = SignalCyan)
-                        }
-                    }
+            LiveErrorBanner(
+                onFixClick = {
+                    viewModel.dismissSimulationError()
+                    viewModel.setSetupSheetVisible(true)
                 }
-            }
+            )
         }
 
-        // Right-side Map Controls Rail (Toggle style, Zoom+, Zoom-, Recenter)
-        Column(
+        // Right-side Map Controls Rail anchored below top HUD so it never collides with VirtualJoystick
+        MapControlsRail(
+            isLocatingUser = state.isLocatingUser,
+            onToggleStyle = viewModel::toggleMapStyle,
+            onZoomIn = mapHandle::zoomIn,
+            onZoomOut = mapHandle::zoomOut,
+            onRecenter = { viewModel.recenterOrLocateCurrent(context) },
             modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 12.dp, bottom = 72.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            MapRailButton(
-                icon = Icons.Default.Layers,
-                contentDescription = stringResource(R.string.cd_toggle_map_style),
-                onClick = viewModel::toggleMapStyle,
-                testTag = "map_style_toggle"
-            )
-            MapRailButton(
-                icon = Icons.Default.Add,
-                contentDescription = stringResource(R.string.cd_zoom_in),
-                onClick = mapHandle::zoomIn,
-                testTag = "map_zoom_in"
-            )
-            MapRailButton(
-                icon = Icons.Default.Remove,
-                contentDescription = stringResource(R.string.cd_zoom_out),
-                onClick = mapHandle::zoomOut,
-                testTag = "map_zoom_out"
-            )
-            MapRailButton(
-                icon = Icons.Default.MyLocation,
-                contentDescription = stringResource(R.string.cd_recenter_target),
-                onClick = { viewModel.recenterOrLocateCurrent(context) },
-                tint = if (isLive) RadarEmerald else SignalCyan,
-                isLoading = state.isLocatingUser,
-                testTag = "map_recenter_button"
-            )
-        }
+                .align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 132.dp, end = 12.dp)
+        )
 
         // Bottom Controls Anchor: Optional Virtual Joystick + Control Dock
         Column(
@@ -402,9 +349,6 @@ fun MapScreen(
             if (state.selectedMode == SimulationMode.JOYSTICK) {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     VirtualJoystick(
-                        headingDeg = state.liveSession.joystickHeadingDeg,
-                        intensity = state.liveSession.joystickIntensity,
-                        cruiseLocked = state.liveSession.cruiseLocked,
                         onVectorChanged = viewModel::updateJoystickVector,
                         onToggleCruise = viewModel::toggleCruiseLock,
                         modifier = Modifier.align(Alignment.CenterEnd)
@@ -420,23 +364,29 @@ fun MapScreen(
                 onStopSimulation = { viewModel.stopSimulation(context) },
                 onBookmarkClick = { viewModel.setSaveLocationDialogVisible(true) },
                 onCopyCoords = {
-                    val lat = if (isLive) state.liveSession.currentLat else state.selectedLat
-                    val lng = if (isLive) state.liveSession.currentLng else state.selectedLng
+                    val live = MockSessionController.sessionState.value
+                    val isLive = live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED
+                    val lat = if (isLive) live.currentLat else state.selectedLat
+                    val lng = if (isLive) live.currentLng else state.selectedLng
                     val formatted = GeoMath.formatCoord(lat, lng, 6)
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("Coordinates", formatted))
-                    onShowMessage("Copied $formatted")
+                    onShowMessage(resources.getString(R.string.copied_coords, formatted))
                 },
                 onShareCoords = {
-                    val lat = if (isLive) state.liveSession.currentLat else state.selectedLat
-                    val lng = if (isLive) state.liveSession.currentLng else state.selectedLng
-                    val label = if (isLive) state.liveSession.label else state.selectedLabel
+                    val live = MockSessionController.sessionState.value
+                    val isLive = live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED
+                    val lat = if (isLive) live.currentLat else state.selectedLat
+                    val lng = if (isLive) live.currentLng else state.selectedLng
+                    val label = if (isLive) live.label else state.selectedLabel
                     val url = "https://www.openstreetmap.org/?mlat=$lat&mlon=$lng#map=16/$lat/$lng"
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, "$label\n${GeoMath.formatCoord(lat, lng, 5)}\n$url")
                     }
-                    context.startActivity(Intent.createChooser(shareIntent, "Share Location"))
+                    context.startActivity(
+                        Intent.createChooser(shareIntent, resources.getString(R.string.action_share_location))
+                    )
                 },
                 onJoystickSpeedChanged = viewModel::updateJoystickSpeed,
                 onRouteSpeedChanged = viewModel::updateDraftRouteSpeed,
@@ -450,13 +400,113 @@ fun MapScreen(
 }
 
 @Composable
+private fun LiveCenterReticle(
+    selectedMode: SimulationMode,
+    modifier: Modifier = Modifier
+) {
+    val live by MockSessionController.sessionState.collectAsStateWithLifecycle()
+    val isLive = live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED
+    if (!isLive || selectedMode == SimulationMode.STATIC) {
+        CenterTargetReticle(
+            isActive = isLive,
+            isRouteMode = selectedMode == SimulationMode.ROUTE,
+            modifier = modifier
+        )
+    }
+}
+
+@Composable
+private fun LiveErrorBanner(
+    onFixClick: () -> Unit
+) {
+    val live by MockSessionController.sessionState.collectAsStateWithLifecycle()
+    AnimatedVisibility(visible = live.status == SessionStatus.ERROR && live.errorMessage != null) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = AlertCoralContainer,
+            border = BorderStroke(1.dp, AlertCoral.copy(alpha = 0.6f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ErrorOutline,
+                    contentDescription = null,
+                    tint = AlertCoral,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = live.errorMessage.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onFixClick) {
+                    Text(stringResource(R.string.action_fix), color = SignalCyan)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MapControlsRail(
+    isLocatingUser: Boolean,
+    onToggleStyle: () -> Unit,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    onRecenter: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val live by MockSessionController.sessionState.collectAsStateWithLifecycle()
+    val isLive = live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        MapRailButton(
+            icon = Icons.Default.Layers,
+            contentDescription = stringResource(R.string.cd_toggle_map_style),
+            onClick = onToggleStyle,
+            testTag = "map_style_toggle"
+        )
+        MapRailButton(
+            icon = Icons.Default.Add,
+            contentDescription = stringResource(R.string.cd_zoom_in),
+            onClick = onZoomIn,
+            testTag = "map_zoom_in"
+        )
+        MapRailButton(
+            icon = Icons.Default.Remove,
+            contentDescription = stringResource(R.string.cd_zoom_out),
+            onClick = onZoomOut,
+            testTag = "map_zoom_out"
+        )
+        MapRailButton(
+            icon = Icons.Default.MyLocation,
+            contentDescription = stringResource(R.string.cd_recenter_target),
+            onClick = onRecenter,
+            tint = if (isLive) RadarEmerald else SignalCyan,
+            isLoading = isLocatingUser,
+            testTag = "map_recenter_button"
+        )
+    }
+}
+
+@Composable
 private fun StatusTelemetryPill(
-    state: MainUiState,
+    setupReadiness: SetupReadiness,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val live = state.liveSession
-    val isReady = state.setupReadiness.isReadyToSpoof
+    val live by MockSessionController.sessionState.collectAsStateWithLifecycle()
+    val isReady = setupReadiness.isReadyToSpoof
 
     val (bg, border, iconTint, icon, text) = when {
         live.status == SessionStatus.ACTIVE -> PillVisual(
@@ -464,14 +514,23 @@ private fun StatusTelemetryPill(
             RadarEmerald.copy(alpha = 0.65f),
             RadarEmerald,
             Icons.Default.CheckCircle,
-            "${stringResource(R.string.status_active)} • ${live.mode.label} • ${GeoMath.formatDuration(live.elapsedSeconds)}"
+            stringResource(
+                R.string.status_active_detail,
+                stringResource(R.string.status_active),
+                live.mode.label,
+                GeoMath.formatDuration(live.elapsedSeconds)
+            )
         )
         live.status == SessionStatus.PAUSED -> PillVisual(
             CautionAmberContainer.copy(alpha = 0.92f),
             CautionAmber.copy(alpha = 0.65f),
             CautionAmber,
             Icons.Default.Warning,
-            "${stringResource(R.string.status_paused)} • ${live.mode.label}"
+            stringResource(
+                R.string.status_paused_detail,
+                stringResource(R.string.status_paused),
+                live.mode.label
+            )
         )
         !isReady -> PillVisual(
             CautionAmberContainer.copy(alpha = 0.92f),
@@ -485,7 +544,7 @@ private fun StatusTelemetryPill(
             HairlineBorderBright,
             RadarEmerald,
             Icons.Default.CheckCircle,
-            "${stringResource(R.string.status_ready)} • Mock GPS enabled"
+            stringResource(R.string.status_ready_mock_enabled)
         )
     }
 
@@ -526,13 +585,13 @@ private data class PillVisual(
     val bg: Color,
     val border: Color,
     val iconTint: Color,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val icon: ImageVector,
     val text: String
 )
 
 @Composable
 private fun MapRailButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
     tint: Color = TextPrimary,

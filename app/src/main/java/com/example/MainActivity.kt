@@ -8,25 +8,44 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AltRoute
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -38,6 +57,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -45,11 +65,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -61,6 +83,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.model.SessionStatus
+import com.example.service.MockSessionController
 import com.example.service.SetupChecker
 import com.example.ui.MainViewModel
 import com.example.ui.UiEvent
@@ -71,12 +95,21 @@ import com.example.ui.screens.MapScreen
 import com.example.ui.screens.RoutesScreen
 import com.example.ui.screens.SavedVaultScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.AlertCoral
+import com.example.ui.theme.CautionAmber
+import com.example.ui.theme.CautionAmberContainer
+import com.example.ui.theme.MonoTelemetrySmall
 import com.example.ui.theme.PinShiftTheme
+import com.example.ui.theme.RadarEmerald
+import com.example.ui.theme.RadarEmeraldContainer
 import com.example.ui.theme.SignalCyan
 import com.example.ui.theme.SignalCyanContainer
 import com.example.ui.theme.SurfaceDark
+import com.example.ui.theme.TextOnAccent
+import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VoidBlack
+import com.example.util.GeoMath
 import kotlinx.coroutines.launch
 
 const val ROUTE_MAP = "map"
@@ -149,6 +182,7 @@ private fun PinShiftRoot(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val undoLabel = stringResource(R.string.action_undo)
     // Handle one-shot ViewModel UI events
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -156,7 +190,7 @@ private fun PinShiftRoot(
                 is UiEvent.ShowMessage -> {
                     val result = snackbarHostState.showSnackbar(
                         message = event.message,
-                        actionLabel = if (event.undoAction != null) "Undo" else null,
+                        actionLabel = if (event.undoAction != null) undoLabel else null,
                         duration = SnackbarDuration.Short
                     )
                     if (result == SnackbarResult.ActionPerformed) {
@@ -220,31 +254,45 @@ private fun PinShiftRoot(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 if (!useNavRail) {
-                    NavigationBar(
-                        containerColor = SurfaceDark,
-                        windowInsets = WindowInsets.navigationBars
-                    ) {
-                        TopDestinations.forEach { dest ->
-                            val selected = currentRoute == dest.route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTo(dest.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = stringResource(dest.labelRes)
-                                    )
-                                },
-                                label = { Text(stringResource(dest.labelRes)) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = SignalCyan,
-                                    selectedTextColor = SignalCyan,
-                                    indicatorColor = SignalCyanContainer,
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary
-                                ),
-                                modifier = Modifier.testTag(dest.testTag)
-                            )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        LiveNavStatusStrip(
+                            visibleOnTab = currentRoute != ROUTE_MAP,
+                            onTapBanner = { navigateTo(ROUTE_MAP) },
+                            onStopClick = { viewModel.stopSimulation(context) }
+                        )
+                        NavigationBar(
+                            containerColor = SurfaceDark,
+                            windowInsets = WindowInsets.navigationBars
+                        ) {
+                            TopDestinations.forEach { dest ->
+                                val selected = currentRoute == dest.route
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { navigateTo(dest.route) },
+                                    icon = {
+                                        if (dest.route == ROUTE_MAP) {
+                                            MapNavBadgeIcon(
+                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                contentDescription = stringResource(dest.labelRes)
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                contentDescription = stringResource(dest.labelRes)
+                                            )
+                                        }
+                                    },
+                                    label = { Text(stringResource(dest.labelRes)) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = SignalCyan,
+                                        selectedTextColor = SignalCyan,
+                                        indicatorColor = SignalCyanContainer,
+                                        unselectedIconColor = TextSecondary,
+                                        unselectedTextColor = TextSecondary
+                                    ),
+                                    modifier = Modifier.testTag(dest.testTag)
+                                )
+                            }
                         }
                     }
                 }
@@ -266,10 +314,17 @@ private fun PinShiftRoot(
                                 selected = selected,
                                 onClick = { navigateTo(dest.route) },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = stringResource(dest.labelRes)
-                                    )
+                                    if (dest.route == ROUTE_MAP) {
+                                        MapNavBadgeIcon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = stringResource(dest.labelRes)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = stringResource(dest.labelRes)
+                                        )
+                                    }
                                 },
                                 label = { Text(stringResource(dest.labelRes)) },
                                 colors = NavigationRailItemDefaults.colors(
@@ -375,5 +430,105 @@ private fun PinShiftRoot(
             onConfirm = viewModel::saveDraftRoute,
             onDismiss = { viewModel.setSaveRouteDialogVisible(false) }
         )
+    }
+}
+
+@Composable
+private fun MapNavBadgeIcon(
+    imageVector: ImageVector,
+    contentDescription: String
+) {
+    val live by MockSessionController.sessionState.collectAsStateWithLifecycle()
+    val isLive = live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED
+    Box {
+        Icon(imageVector = imageVector, contentDescription = contentDescription)
+        if (isLive) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(8.dp)
+                    .background(
+                        color = if (live.status == SessionStatus.PAUSED) CautionAmber else RadarEmerald,
+                        shape = CircleShape
+                    )
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveNavStatusStrip(
+    visibleOnTab: Boolean,
+    onTapBanner: () -> Unit,
+    onStopClick: () -> Unit
+) {
+    val live by MockSessionController.sessionState.collectAsStateWithLifecycle()
+    val isLive = live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED
+    val isPaused = live.status == SessionStatus.PAUSED
+
+    AnimatedVisibility(
+        visible = visibleOnTab && isLive,
+        enter = fadeIn() + expandVertically(),
+        exit = fadeOut() + shrinkVertically()
+    ) {
+        Surface(
+            color = if (isPaused) CautionAmberContainer else RadarEmeraldContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .clickable(onClick = onTapBanner)
+                .testTag("cross_tab_live_strip")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(
+                            color = if (isPaused) CautionAmber else RadarEmerald,
+                            shape = CircleShape
+                        )
+                )
+                Text(
+                    text = stringResource(
+                        if (isPaused) R.string.live_strip_paused else R.string.live_strip_active,
+                        live.mode.label,
+                        GeoMath.formatCoord(live.currentLat, live.currentLng, 4)
+                    ),
+                    style = MonoTelemetrySmall,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = onStopClick,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AlertCoral,
+                        contentColor = TextOnAccent
+                    ),
+                    modifier = Modifier
+                        .height(32.dp)
+                        .testTag("cross_tab_stop_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Stop,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.action_stop),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+        }
     }
 }

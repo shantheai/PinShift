@@ -12,9 +12,9 @@ PinShift stores the following data locally on your device:
 
 History is automatically pruned to the most recent 100 entries. You can delete individual favorites, routes, or clear history at any time inside the **Saved** tab.
 
-## 2. Android Cloud Backup
+## 2. Android Backup & Device Transfer
 
-If Android Auto Backup / device-to-device transfer is enabled on your device, PinShift uses explicit backup rules (`backup_rules.xml` and `data_extraction_rules.xml`) that include only `pinshift_local.db` (and its WAL/SHM files) and `datastore/pinshift_settings.preferences_pb`. You can disable backup for PinShift in your device's Android backup settings.
+Cloud backup is **disabled** (`backup_rules.xml` and `data_extraction_rules.xml`) so your plaintext simulation history and saved coordinates are never uploaded to Google Drive. On Android 12+, direct device-to-device transfer preserves `pinshift_local.db` (and its WAL/SHM files) and `datastore/pinshift_settings.preferences_pb`.
 
 ## 3. Third-Party Network Requests
 

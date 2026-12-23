@@ -17,6 +17,7 @@
     <string name="action_start_route_count">Start Route (%1$d stops)</string>
     <string name="action_tap_map_stops">Tap Map to Add Stops</string>
     <string name="action_stop_spoofing">Stop Spoofing</string>
+    <string name="action_stop">Stop</string>
     <string name="action_turn_off">Turn Off</string>
     <string name="action_pause">Pause</string>
     <string name="action_resume">Resume</string>
@@ -37,16 +38,53 @@
     <string name="action_new_route">New Route</string>
     <string name="action_load_on_map">Load on Map</string>
     <string name="action_start_live">Start Live</string>
+    <string name="action_fix">Fix</string>
+    <string name="action_checklist">Checklist</string>
+    <string name="action_enable">Enable</string>
+    <string name="action_share_location">Share Location</string>
+    <string name="action_save_route">Save route</string>
+    <string name="action_save_to_favorites">Save to favorites</string>
+    <string name="action_spoof_now">Spoof this location now</string>
+    <string name="action_expand_controls">Expand controls</string>
+    <string name="action_collapse_controls">Collapse controls</string>
+    <string name="action_more_options">More options</string>
+    <string name="action_show_joystick">Show joystick</string>
+    <string name="action_hide_joystick">Hide joystick</string>
 
-    <!-- Map & Search -->
+    <!-- Map, Search & Live Status -->
     <string name="search_hint">Search place, address, or lat, lng</string>
+    <string name="search_no_matches">No matching places found</string>
+    <string name="search_unavailable">Search unavailable. Try entering lat, lng directly.</string>
     <string name="mode_static">Static</string>
     <string name="mode_joystick">Joystick</string>
     <string name="mode_route">Route</string>
     <string name="status_active">ACTIVE</string>
     <string name="status_paused">PAUSED</string>
     <string name="status_ready">READY</string>
+    <string name="status_ready_mock_enabled">READY • Mock GPS enabled</string>
     <string name="status_setup_needed">Setup needed — tap to enable</string>
+    <string name="status_active_detail">%1$s • %2$s • %3$s</string>
+    <string name="status_paused_detail">%1$s • %2$s</string>
+    <string name="live_strip_active">Active (%1$s) • %2$s</string>
+    <string name="live_strip_paused">Paused (%1$s) • %2$s</string>
+    <string name="dock_accuracy_drift">Acc ±%1$sm • Natural drift ON</string>
+    <string name="dock_accuracy_locked">Acc ±%1$sm • Exact lock</string>
+    <string name="dock_live_speed">Live Speed: %1$s km/h</string>
+    <string name="dock_target_speed">Target Speed: %1$d km/h</string>
+    <string name="dock_heading">HDG %1$s %2$d°</string>
+    <string name="dock_route_hint">Tap map to place waypoints</string>
+    <string name="dock_route_summary">%1$d stops • %2$s • ETA %3$s</string>
+    <string name="dock_route_speed">Speed %1$d km/h</string>
+    <string name="dock_waypoint_jump_hint">Jumped to stop %1$d</string>
+    <string name="default_route_name">Custom Route</string>
+    <string name="copied_coords">Copied %1$s</string>
+    <string name="cruise_label">Cruise</string>
+    <string name="cruise_locked">Cruise locked</string>
+    <string name="cruise_unlocked">Cruise unlocked</string>
+    <string name="speed_preset_walk">Walk 5</string>
+    <string name="speed_preset_jog">Jog 10</string>
+    <string name="speed_preset_bike">Bike 18</string>
+    <string name="speed_preset_drive">Drive 50</string>
 
     <!-- Setup Checklist -->
     <string name="setup_title">System Setup Checklist</string>
@@ -58,6 +96,61 @@
     <string name="setup_notif_title">Notification Panel Controls</string>
     <string name="setup_notif_desc">Shows a silent card inside your pull-down notification panel with Pause and Turn Off buttons.</string>
     <string name="setup_compatibility_note">Android automatically flags simulated fixes as mock locations. Some apps may detect or ignore mocked coordinates.</string>
+    <string name="setup_status_ready">Ready</string>
+    <string name="setup_status_pending">Pending</string>
+
+    <!-- Saved Vault & Routes -->
+    <string name="vault_tab_favorites">Favorites (%1$d)</string>
+    <string name="vault_tab_history">History (%1$d)</string>
+    <string name="filter_all">All</string>
+    <string name="favorite_subtitle">%1$s • %2$dm alt</string>
+    <string name="route_card_stats">%1$d stops • %2$s • %3$d km/h</string>
+    <string name="route_card_meta">Mode: %1$s • ETA %2$s</string>
+    <string name="clear_history_dialog_title">Clear History?</string>
+    <string name="clear_history_dialog_body">This will permanently delete all %1$d simulation history entries from this device.</string>
+
+    <!-- Settings -->
+    <string name="settings_mock_ready">Mock GPS Ready</string>
+    <string name="settings_mock_incomplete">System Setup Incomplete</string>
+    <string name="settings_mock_ready_desc">PinShift is authorized as your mock location app and can broadcast coordinates system-wide.</string>
+    <string name="settings_mock_incomplete_desc">Open the setup checklist or Developer Options to allow PinShift to provide mock locations.</string>
+    <string name="settings_notif_card_title">Notification Panel Control</string>
+    <string name="settings_notif_enabled">Active in notification shade</string>
+    <string name="settings_notif_disabled">Notifications disabled</string>
+    <string name="settings_notif_desc">Pull down the notification bar while spoofing to see status and tap Turn Off. Silent mode keeps the top status bar uncluttered.</string>
+    <string name="settings_map_appearance">Map Appearance</string>
+    <string name="settings_privacy_geocoding">Privacy &amp; Geocoding</string>
+    <string name="settings_reverse_geocode_title">Auto Reverse-Geocode</string>
+    <string name="settings_reverse_geocode_desc">Looks up street names by sending selected coordinates to OpenStreetMap Nominatim (rate-limited &amp; cached).</string>
+    <string name="settings_signal_realism">Signal Realism &amp; Drift</string>
+    <string name="settings_natural_drift_title">Natural GPS Drift</string>
+    <string name="settings_natural_drift_desc">Adds subtle micro-jitter so stationary pins appear realistic.</string>
+    <string name="settings_drift_radius">Drift Radius</string>
+    <string name="settings_update_interval">Update Interval</string>
+    <string name="settings_reported_accuracy">Reported Accuracy</string>
+    <string name="settings_altitude_override">Altitude Override</string>
+    <string name="settings_movement_defaults">Movement Defaults</string>
+    <string name="settings_default_joystick_speed">Default Joystick Speed</string>
+
+    <!-- Errors & Messages -->
+    <string name="error_route_min_waypoints">Route requires at least 2 waypoints to start.</string>
+    <string name="error_location_permission_service">Location permission is required to start the live simulation service.</string>
+    <string name="error_launch_service">Unable to launch background location service: %1$s</string>
+    <string name="msg_max_waypoints">Maximum of %1$d waypoints reached.</string>
+    <string name="msg_route_need_two_start">Tap at least 2 points on the map to start a route.</string>
+    <string name="msg_route_need_two_save">Add at least 2 waypoints before saving.</string>
+    <string name="msg_location_permission_jump">Grant location permission to jump to your current location.</string>
+    <string name="msg_turn_on_gps">Turn on Location (GPS) in device settings.</string>
+    <string name="msg_gps_unavailable">Couldn\'t get a GPS fix yet. Try again in a moment.</string>
+    <string name="msg_updated_location">Updated \"%1$s\"</string>
+    <string name="msg_saved_favorite">Saved \"%1$s\" to favorites</string>
+    <string name="msg_added_favorite">Added \"%1$s\" to favorites</string>
+    <string name="msg_removed_location">Removed \"%1$s\"</string>
+    <string name="msg_history_cleared">History cleared</string>
+    <string name="msg_saved_route">Saved route \"%1$s\"</string>
+    <string name="msg_deleted_route">Deleted \"%1$s\"</string>
+    <string name="msg_tap_map_waypoints">Tap the map to add route waypoints</string>
+    <string name="msg_map_style">Map: %1$s</string>
 
     <!-- Notifications -->
     <string name="notif_channel_name">Silent Panel Control</string>

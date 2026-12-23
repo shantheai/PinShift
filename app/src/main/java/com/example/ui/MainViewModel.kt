@@ -5,9 +5,9 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.PinShiftApp
+import com.example.R
 import com.example.data.model.HistoryEntry
 import com.example.data.model.LatLngPoint
-import com.example.data.model.LiveSessionState
 import com.example.data.model.LocationCategory
 import com.example.data.model.LoopMode
 import com.example.data.model.MapTileStyle
@@ -72,8 +72,7 @@ data class MainUiState(
     val savedLocations: List<SavedLocation> = emptyList(),
     val historyEntries: List<HistoryEntry> = emptyList(),
     val savedRoutes: List<SavedRoute> = emptyList(),
-    val settings: SimulationSettings = SimulationSettings(),
-    val liveSession: LiveSessionState = LiveSessionState()
+    val settings: SimulationSettings = SimulationSettings()
 ) {
     val draftRouteDistanceMeters: Double
         get() = GeoMath.totalDistanceMeters(draftWaypoints)
@@ -146,19 +145,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         locationRepo.savedLocations,
         locationRepo.historyEntries,
         locationRepo.savedRoutes,
-        preferencesStore.settingsFlow,
-        MockSessionController.sessionState
-    ) { values ->
-        val local = values[0] as LocalScreenState
-        @Suppress("UNCHECKED_CAST")
-        val saved = values[1] as List<SavedLocation>
-        @Suppress("UNCHECKED_CAST")
-        val history = values[2] as List<HistoryEntry>
-        @Suppress("UNCHECKED_CAST")
-        val routes = values[3] as List<SavedRoute>
-        val settings = values[4] as SimulationSettings
-        val live = values[5] as LiveSessionState
-
+        preferencesStore.settingsFlow
+    ) { local, saved, history, routes, settings ->
         MainUiState(
             selectedLat = local.selectedLat,
             selectedLng = local.selectedLng,
@@ -185,8 +173,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             savedLocations = saved,
             historyEntries = history,
             savedRoutes = routes,
-            settings = settings,
-            liveSession = live
+            settings = settings
         )
     }.stateIn(
         scope = viewModelScope,
@@ -222,7 +209,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // BUG-06 fix: write history only after MockLocationService confirms ACTIVE status
+        // Write history only after MockLocationService confirms ACTIVE status
         viewModelScope.launch {
             MockSessionController.sessionState.collect { live ->
                 when (live.status) {
@@ -336,7 +323,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             searchResults = list,
                             isSearching = false,
-                            searchError = if (list.isEmpty()) "No matching places found" else null
+                            searchError = if (list.isEmpty()) app.getString(R.string.search_no_matches) else null
                         )
                     }
                 },
@@ -345,7 +332,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             searchResults = emptyList(),
                             isSearching = false,
-                            searchError = "Search unavailable. Try entering lat, lng directly."
+                            searchError = app.getString(R.string.search_unavailable)
                         )
                     }
                 }
@@ -401,7 +388,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val current = localState.value.draftWaypoints
         if (current.size >= SimulationLimits.MAX_ROUTE_WAYPOINTS) {
             _events.tryEmit(
-                UiEvent.ShowMessage("Maximum of ${SimulationLimits.MAX_ROUTE_WAYPOINTS} waypoints reached.")
+                UiEvent.ShowMessage(app.getString(R.string.msg_max_waypoints, SimulationLimits.MAX_ROUTE_WAYPOINTS))
             )
             return
         }
@@ -480,7 +467,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             SimulationMode.ROUTE -> {
                 if (state.draftWaypoints.size < 2) {
-                    _events.tryEmit(UiEvent.ShowMessage("Tap at least 2 points on the map to start a route."))
+                    _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_route_need_two_start)))
                     return
                 }
                 val name = state.draftRouteName.ifBlank { "Live Route (${state.draftWaypoints.size} stops)" }
@@ -531,7 +518,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else if (pendingLocateAfterPermission) {
             pendingLocateAfterPermission = false
-            _events.tryEmit(UiEvent.ShowMessage("Grant location permission to jump to your current location."))
+            _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_location_permission_jump)))
         }
     }
 
@@ -568,7 +555,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 CurrentLocationResult.LocationDisabled -> {
                     localState.update { it.copy(isLocatingUser = false) }
                     if (showErrors) {
-                        _events.tryEmit(UiEvent.ShowMessage("Turn on Location (GPS) in device settings."))
+                        _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_turn_on_gps)))
                     }
                 }
                 CurrentLocationResult.PermissionDenied -> {
@@ -581,7 +568,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 CurrentLocationResult.Unavailable -> {
                     localState.update { it.copy(isLocatingUser = false) }
                     if (showErrors) {
-                        _events.tryEmit(UiEvent.ShowMessage("Couldn't get a GPS fix yet. Try again in a moment."))
+                        _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_gps_unavailable)))
                     }
                 }
             }
@@ -609,7 +596,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
                 localState.update { it.copy(showSaveLocationDialog = false, editingLocation = null) }
-                _events.tryEmit(UiEvent.ShowMessage("Updated \"$finalName\""))
+                _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_updated_location, finalName)))
             } else {
                 val finalName = name.trim().ifBlank { state.selectedLabel }
                 locationRepo.saveLocation(
@@ -623,7 +610,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
                 localState.update { it.copy(showSaveLocationDialog = false, editingLocation = null) }
-                _events.tryEmit(UiEvent.ShowMessage("Saved \"$finalName\" to favorites"))
+                _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_saved_favorite, finalName)))
             }
         }
     }
@@ -641,7 +628,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     altitude = alt
                 )
             )
-            _events.tryEmit(UiEvent.ShowMessage("Added \"${entry.label}\" to favorites"))
+            _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_added_favorite, entry.label)))
         }
     }
 
@@ -649,7 +636,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             locationRepo.deleteLocation(item.id)
             _events.tryEmit(
-                UiEvent.ShowMessage("Removed \"${item.name}\"") {
+                UiEvent.ShowMessage(app.getString(R.string.msg_removed_location, item.name)) {
                     viewModelScope.launch { locationRepo.saveLocation(item.copy(id = 0)) }
                 }
             )
@@ -663,14 +650,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearAllHistory() {
         viewModelScope.launch {
             locationRepo.clearHistory()
-            _events.tryEmit(UiEvent.ShowMessage("History cleared"))
+            _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_history_cleared)))
         }
     }
 
     fun saveDraftRoute(name: String) {
         val points = localState.value.draftWaypoints
         if (points.size < 2) {
-            _events.tryEmit(UiEvent.ShowMessage("Add at least 2 waypoints before saving."))
+            _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_route_need_two_save)))
             return
         }
         val finalName = name.trim().ifBlank { "Route (${points.size} stops)" }
@@ -682,7 +669,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 loopMode = localState.value.draftLoopMode
             )
             localState.update { it.copy(showSaveRouteDialog = false, draftRouteName = finalName) }
-            _events.tryEmit(UiEvent.ShowMessage("Saved route \"$finalName\""))
+            _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_saved_route, finalName)))
         }
     }
 
@@ -690,7 +677,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             locationRepo.deleteRoute(route.id)
             _events.tryEmit(
-                UiEvent.ShowMessage("Deleted \"${route.name}\"") {
+                UiEvent.ShowMessage(app.getString(R.string.msg_deleted_route, route.name)) {
                     viewModelScope.launch {
                         locationRepo.saveRoute(
                             name = route.name,
@@ -791,7 +778,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         _events.tryEmit(UiEvent.NavigateToMap)
-        _events.tryEmit(UiEvent.ShowMessage("Tap the map to add route waypoints"))
+        _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_tap_map_waypoints)))
     }
 
     // Settings
@@ -804,7 +791,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 nextStyle = entries[nextIndex]
                 s.copy(mapStyle = nextStyle)
             }
-            _events.tryEmit(UiEvent.ShowMessage("Map: ${nextStyle.label}"))
+            _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_map_style, nextStyle.label)))
         }
     }
 

@@ -242,7 +242,9 @@ private fun ChecklistRow(
                     )
                     Icon(
                         imageVector = if (isDone) Icons.Default.CheckCircle else Icons.Default.Warning,
-                        contentDescription = if (isDone) "Ready" else "Pending",
+                        contentDescription = stringResource(
+                            if (isDone) R.string.setup_status_ready else R.string.setup_status_pending
+                        ),
                         tint = if (isDone) RadarEmerald else CautionAmber,
                         modifier = Modifier.size(16.dp)
                     )

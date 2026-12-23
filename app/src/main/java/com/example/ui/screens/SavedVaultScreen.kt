@@ -38,9 +38,15 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Work
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -59,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -79,6 +86,7 @@ import com.example.ui.theme.SignalCyan
 import com.example.ui.theme.SignalCyanContainer
 import com.example.ui.theme.SurfaceDark
 import com.example.ui.theme.SurfaceElevated
+import com.example.ui.theme.TextOnAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VoidBlack
@@ -96,6 +104,7 @@ fun SavedVaultScreen(
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Favorites, 1 = History
     var selectedCategory by remember { mutableStateOf<LocationCategory?>(null) }
+    var showClearHistoryConfirm by remember { mutableStateOf(false) }
 
     val filteredFavorites = remember(state.savedLocations, selectedCategory) {
         if (selectedCategory == null) state.savedLocations
@@ -128,7 +137,7 @@ fun SavedVaultScreen(
                 )
                 if (selectedTab == 1 && state.historyEntries.isNotEmpty()) {
                     TextButton(
-                        onClick = viewModel::clearAllHistory,
+                        onClick = { showClearHistoryConfirm = true },
                         modifier = Modifier.testTag("clear_history_button")
                     ) {
                         Icon(
@@ -154,7 +163,7 @@ fun SavedVaultScreen(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 VaultSegmentTab(
-                    label = "Favorites (${state.savedLocations.size})",
+                    label = stringResource(R.string.vault_tab_favorites, state.savedLocations.size),
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     modifier = Modifier
@@ -162,7 +171,7 @@ fun SavedVaultScreen(
                         .testTag("vault_tab_favorites")
                 )
                 VaultSegmentTab(
-                    label = "History (${state.historyEntries.size})",
+                    label = stringResource(R.string.vault_tab_history, state.historyEntries.size),
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     modifier = Modifier
@@ -182,7 +191,7 @@ fun SavedVaultScreen(
                     FilterChip(
                         selected = selectedCategory == null,
                         onClick = { selectedCategory = null },
-                        label = { Text("All") },
+                        label = { Text(stringResource(R.string.filter_all)) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = SignalCyanContainer,
                             selectedLabelColor = SignalCyan
@@ -279,6 +288,48 @@ fun SavedVaultScreen(
             }
         }
     }
+
+    if (showClearHistoryConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryConfirm = false },
+            containerColor = SurfaceElevated,
+            title = {
+                Text(
+                    text = stringResource(R.string.clear_history_dialog_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.clear_history_dialog_body, state.historyEntries.size),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearHistoryConfirm = false
+                        viewModel.clearAllHistory()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AlertCoral,
+                        contentColor = TextOnAccent
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.testTag("confirm_clear_history_button")
+                ) {
+                    Text(stringResource(R.string.action_clear))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryConfirm = false }) {
+                    Text(stringResource(R.string.action_cancel), color = TextSecondary)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -315,6 +366,7 @@ private fun FavoriteCard(
     onCopy: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
     val catIcon = when (item.category) {
         LocationCategory.HOME -> Icons.Default.Home
         LocationCategory.WORK -> Icons.Default.Work
@@ -360,7 +412,7 @@ private fun FavoriteCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${item.category.label} • ${item.altitude.toInt()}m alt",
+                    text = stringResource(R.string.favorite_subtitle, item.category.label, item.altitude.toInt()),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                     maxLines = 1,
@@ -376,34 +428,53 @@ private fun FavoriteCard(
             IconButton(onClick = onStartNow) {
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Spoof this location now",
+                    contentDescription = stringResource(R.string.action_spoof_now),
                     tint = RadarEmerald,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
-            IconButton(onClick = onEdit, modifier = Modifier.testTag("edit_favorite_button")) {
-                Icon(
-                    imageVector = Icons.Default.Edit,
-                    contentDescription = stringResource(R.string.action_edit),
-                    tint = SignalCyan,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-            IconButton(onClick = onCopy) {
-                Icon(
-                    imageVector = Icons.Default.ContentCopy,
-                    contentDescription = stringResource(R.string.action_copy_coords),
-                    tint = TextSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = stringResource(R.string.action_delete),
-                    tint = AlertCoral,
-                    modifier = Modifier.size(18.dp)
-                )
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.testTag("favorite_more_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = stringResource(R.string.action_more_options),
+                        tint = TextSecondary
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = SurfaceElevated
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_edit), color = TextPrimary) },
+                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = SignalCyan) },
+                        onClick = {
+                            menuExpanded = false
+                            onEdit()
+                        },
+                        modifier = Modifier.testTag("edit_favorite_button")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_copy_coords), color = TextPrimary) },
+                        leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, tint = TextSecondary) },
+                        onClick = {
+                            menuExpanded = false
+                            onCopy()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_delete), color = AlertCoral) },
+                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = AlertCoral) },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        }
+                    )
+                }
             }
         }
     }
@@ -472,7 +543,7 @@ private fun HistoryCard(
             IconButton(onClick = onPromote) {
                 Icon(
                     imageVector = Icons.Default.BookmarkAdd,
-                    contentDescription = "Save to favorites",
+                    contentDescription = stringResource(R.string.action_save_to_favorites),
                     tint = SignalCyan,
                     modifier = Modifier.size(20.dp)
                 )
@@ -491,7 +562,7 @@ private fun HistoryCard(
 
 @Composable
 private fun EmptyVaultState(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     description: String
 ) {
@@ -537,5 +608,5 @@ private fun copyToClipboard(
 ) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText("Coordinates", text))
-    onShowMessage("Copied $text")
+    onShowMessage(context.getString(R.string.copied_coords, text))
 }

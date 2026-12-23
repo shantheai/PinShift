@@ -13,7 +13,7 @@ import androidx.room.RoomDatabase
         RouteWaypointEntity::class
     ],
     version = 1,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class PinShiftDatabase : RoomDatabase() {
     abstract fun pinShiftDao(): PinShiftDao

@@ -125,17 +125,19 @@ fun SettingsScreen(
                             modifier = Modifier.size(22.dp)
                         )
                         Text(
-                            text = if (readiness.isReadyToSpoof) "Mock GPS Ready" else "System Setup Incomplete",
+                            text = stringResource(
+                                if (readiness.isReadyToSpoof) R.string.settings_mock_ready
+                                else R.string.settings_mock_incomplete
+                            ),
                             style = MaterialTheme.typography.titleMedium,
                             color = TextPrimary
                         )
                     }
                     Text(
-                        text = if (readiness.isReadyToSpoof) {
-                            "PinShift is authorized as your mock location app and can broadcast coordinates system-wide."
-                        } else {
-                            "Open the setup checklist or Developer Options to allow PinShift to provide mock locations."
-                        },
+                        text = stringResource(
+                            if (readiness.isReadyToSpoof) R.string.settings_mock_ready_desc
+                            else R.string.settings_mock_incomplete_desc
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -155,7 +157,7 @@ fun SettingsScreen(
                                 .height(48.dp)
                                 .testTag("settings_open_checklist")
                         ) {
-                            Text("Checklist")
+                            Text(stringResource(R.string.action_checklist))
                         }
                         Button(
                             onClick = { SetupChecker.openDeveloperOptions(context) },
@@ -178,7 +180,7 @@ fun SettingsScreen(
             }
 
             // Silent Notification Panel Card
-            SettingsCard(title = "Notification Panel Control") {
+            SettingsCard(title = stringResource(R.string.settings_notif_card_title)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -192,16 +194,15 @@ fun SettingsScreen(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (readiness.hasNotificationPermission) {
-                                "Active in notification shade"
-                            } else {
-                                "Notifications disabled"
-                            },
+                            text = stringResource(
+                                if (readiness.hasNotificationPermission) R.string.settings_notif_enabled
+                                else R.string.settings_notif_disabled
+                            ),
                             style = MaterialTheme.typography.titleSmall,
                             color = TextPrimary
                         )
                         Text(
-                            text = "Pull down the notification bar while spoofing to see status and tap Turn Off. Silent mode keeps the top status bar uncluttered.",
+                            text = stringResource(R.string.settings_notif_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -218,14 +219,14 @@ fun SettingsScreen(
                                 .height(48.dp)
                                 .testTag("settings_enable_notifications")
                         ) {
-                            Text("Enable")
+                            Text(stringResource(R.string.action_enable))
                         }
                     }
                 }
             }
 
             // Map Style Card
-            SettingsCard(title = "Map Appearance") {
+            SettingsCard(title = stringResource(R.string.settings_map_appearance)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     MapTileStyle.entries.chunked(2).forEach { rowStyles ->
                         Row(
@@ -250,16 +251,20 @@ fun SettingsScreen(
             }
 
             // Privacy & Geocoding Card (SEC-01)
-            SettingsCard(title = "Privacy & Geocoding") {
+            SettingsCard(title = stringResource(R.string.settings_privacy_geocoding)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Auto Reverse-Geocode", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                         Text(
-                            "Looks up street names by sending selected coordinates to OpenStreetMap Nominatim (rate-limited & cached).",
+                            stringResource(R.string.settings_reverse_geocode_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary
+                        )
+                        Text(
+                            stringResource(R.string.settings_reverse_geocode_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -279,16 +284,20 @@ fun SettingsScreen(
             }
 
             // Natural GPS Drift Card
-            SettingsCard(title = "Signal Realism & Drift") {
+            SettingsCard(title = stringResource(R.string.settings_signal_realism)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Natural GPS Drift", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                         Text(
-                            "Adds subtle micro-jitter so stationary pins appear realistic.",
+                            stringResource(R.string.settings_natural_drift_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary
+                        )
+                        Text(
+                            stringResource(R.string.settings_natural_drift_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -308,7 +317,7 @@ fun SettingsScreen(
 
                 if (settings.enableDrift) {
                     SliderSettingRow(
-                        label = "Drift Radius",
+                        label = stringResource(R.string.settings_drift_radius),
                         valueText = "${GeoMath.formatDecimal(settings.driftRadiusMeters.toDouble(), 1)} m",
                         value = settings.driftRadiusMeters,
                         range = SimulationLimits.MIN_DRIFT_METERS..SimulationLimits.MAX_DRIFT_METERS,
@@ -319,7 +328,7 @@ fun SettingsScreen(
                 }
 
                 SliderSettingRow(
-                    label = "Update Interval",
+                    label = stringResource(R.string.settings_update_interval),
                     valueText = "${settings.updateIntervalMs} ms",
                     value = settings.updateIntervalMs.toFloat(),
                     range = SimulationLimits.MIN_INTERVAL_MS.toFloat()..SimulationLimits.MAX_INTERVAL_MS.toFloat(),
@@ -332,7 +341,7 @@ fun SettingsScreen(
                 )
 
                 SliderSettingRow(
-                    label = "Reported Accuracy",
+                    label = stringResource(R.string.settings_reported_accuracy),
                     valueText = "±${GeoMath.formatDecimal(settings.accuracyMeters.toDouble(), 1)} m",
                     value = settings.accuracyMeters,
                     range = SimulationLimits.MIN_ACCURACY_METERS..SimulationLimits.MAX_ACCURACY_METERS,
@@ -342,7 +351,7 @@ fun SettingsScreen(
                 )
 
                 SliderSettingRow(
-                    label = "Altitude Override",
+                    label = stringResource(R.string.settings_altitude_override),
                     valueText = "${settings.altitudeMeters.toInt()} m",
                     value = settings.altitudeMeters.toFloat(),
                     range = 0f..SimulationLimits.MAX_ALTITUDE_METERS,
@@ -353,15 +362,17 @@ fun SettingsScreen(
             }
 
             // Default Speed Card
-            SettingsCard(title = "Movement Defaults") {
+            SettingsCard(title = stringResource(R.string.settings_movement_defaults)) {
                 SliderSettingRow(
-                    label = "Default Joystick Speed",
+                    label = stringResource(R.string.settings_default_joystick_speed),
                     valueText = "${settings.defaultSpeedKmh.toInt()} km/h",
                     value = settings.defaultSpeedKmh,
                     range = SimulationLimits.MIN_SPEED_KMH..SimulationLimits.MAX_SPEED_KMH,
                     onChange = { valSpd ->
                         viewModel.updateSettings { it.copy(defaultSpeedKmh = valSpd) }
-                        if (state.liveSession.mode != com.example.data.model.SimulationMode.ROUTE) {
+                        if (com.example.service.MockSessionController.sessionState.value.mode !=
+                            com.example.data.model.SimulationMode.ROUTE
+                        ) {
                             viewModel.updateJoystickSpeed(valSpd)
                         }
                     }

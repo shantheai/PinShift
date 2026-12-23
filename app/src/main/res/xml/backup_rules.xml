@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Explicit Auto Backup rules for Android 11 and below (SEC-02).
-     Backs up user-saved favorites, routes, and preferences while excluding map tile caches. -->
+<!-- Android 11 and below cannot distinguish cloud backup from device-to-device transfer,
+     so exclude local database (including simulation history) and preferences from cloud backup. -->
 <full-backup-content>
-    <include domain="database" path="pinshift_local.db" />
-    <include domain="database" path="pinshift_local.db-wal" />
-    <include domain="database" path="pinshift_local.db-shm" />
-    <include domain="file" path="datastore/pinshift_settings.preferences_pb" />
+    <exclude domain="root" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
 </full-backup-content>

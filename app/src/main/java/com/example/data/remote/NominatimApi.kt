@@ -6,7 +6,6 @@ import com.example.util.PinShiftIdentity
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -92,9 +91,7 @@ class GeocodingRepository {
             .readTimeout(10, TimeUnit.SECONDS)
             .build()
 
-        val moshi = Moshi.Builder()
-            .addLast(KotlinJsonAdapterFactory())
-            .build()
+        val moshi = Moshi.Builder().build()
 
         Retrofit.Builder()
             .baseUrl("https://nominatim.openstreetmap.org/")
