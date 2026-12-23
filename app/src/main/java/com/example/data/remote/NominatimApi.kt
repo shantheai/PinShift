@@ -106,12 +106,13 @@ class GeocodingRepository {
         if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
 
         GeoMath.parseCoordinates(trimmed)?.let { point ->
+            val formatted = GeoMath.formatCoord(point.latitude, point.longitude, 6)
             return@withContext Result.success(
                 listOf(
                     SearchResult(
-                        displayName = GeoMath.formatCoord(point.latitude, point.longitude, 5),
-                        shortTitle = "Direct Coordinates",
-                        subtitle = GeoMath.formatCoord(point.latitude, point.longitude, 5),
+                        displayName = formatted,
+                        shortTitle = formatted,
+                        subtitle = "Exact coordinates • Tap to pin",
                         latitude = point.latitude,
                         longitude = point.longitude
                     )

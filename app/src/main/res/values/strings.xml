@@ -55,6 +55,7 @@
     <string name="search_hint">Search place, address, or lat, lng</string>
     <string name="search_no_matches">No matching places found</string>
     <string name="search_unavailable">Search unavailable. Try entering lat, lng directly.</string>
+    <string name="search_exact_coords_subtitle">Exact coordinates • Tap to pin</string>
     <string name="mode_static">Static</string>
     <string name="mode_joystick">Joystick</string>
     <string name="mode_route">Route</string>

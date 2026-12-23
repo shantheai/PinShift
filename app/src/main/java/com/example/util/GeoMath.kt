@@ -101,14 +101,293 @@ object GeoMath {
         )
     }
 
+    private const val WEB_MERCATOR_MAX_LAT = 85.0511
+    private const val WGS84_A = 6378137.0
+    private const val WGS84_F = 1.0 / 298.257223563
+    private const val WGS84_E2 = WGS84_F * (2.0 - WGS84_F)
+    private const val UTM_K0 = 0.9996
+    private const val MGRS_BAND_LETTERS = "CDEFGHJKLMNPQRSTUVWX"
+    private const val MGRS_ROW_LETTERS = "ABCDEFGHJKLMNPQRSTUV"
+    private val MGRS_COL_SETS = arrayOf("ABCDEFGH", "JKLMNPQR", "STUVWXYZ")
+
+    private val NUM = """[+-]?\d+(?:\.\d+)?"""
+    private val URL_3D_4D_REGEX = Regex("""!3d($NUM)!4d($NUM)""")
+    private val URL_OSM_MLAT_REGEX = Regex("""mlat=($NUM).*?mlon=($NUM)""", RegexOption.IGNORE_CASE)
+    private val URL_AT_REGEX = Regex("""@($NUM),($NUM)""")
+    private val URL_PARAM_REGEX = Regex("""(?:[?&#](?:q|ll|center|loc)=|geo:)($NUM)\s*,\s*($NUM)""", RegexOption.IGNORE_CASE)
+    private val URL_HASH_MAP_REGEX = Regex("""#map=\d+(?:\.\d+)?/($NUM)/($NUM)""", RegexOption.IGNORE_CASE)
+    private val LABELED_DEC_REGEX = Regex("""(?:lat(?:itude)?\s*[:=]\s*)?($NUM)\s*°?\s*[,;\s/]+\s*(?:lon(?:g(?:itude)?)?|lng)\s*[:=]\s*($NUM)\s*°?""", RegexOption.IGNORE_CASE)
+    private val DMS_SUFFIX_REGEX = Regex("""(\d{1,2})\s*[°d]\s*(\d{1,2})\s*['m]\s*(\d{1,2}(?:\.\d+)?)\s*["s]?\s*([NS])\s*[,;\s/]*\s*(\d{1,3})\s*[°d]\s*(\d{1,2})\s*['m]\s*(\d{1,2}(?:\.\d+)?)\s*["s]?\s*([EW])""", RegexOption.IGNORE_CASE)
+    private val DMS_PREFIX_REGEX = Regex("""([NS])\s*(\d{1,2})\s*[°d]\s*(\d{1,2})\s*['m]\s*(\d{1,2}(?:\.\d+)?)\s*["s]?\s*[,;\s/]*\s*([EW])\s*(\d{1,3})\s*[°d]\s*(\d{1,2})\s*['m]\s*(\d{1,2}(?:\.\d+)?)\s*["s]?""", RegexOption.IGNORE_CASE)
+    private val DDM_SUFFIX_REGEX = Regex("""(\d{1,2})\s*[°d]\s*(\d{1,2}(?:\.\d+)?)\s*['m]?\s*([NS])\s*[,;\s/]*\s*(\d{1,3})\s*[°d]\s*(\d{1,2}(?:\.\d+)?)\s*['m]?\s*([EW])""", RegexOption.IGNORE_CASE)
+    private val DDM_PREFIX_REGEX = Regex("""([NS])\s*(\d{1,2})\s*[°d\s]\s*(\d{1,2}(?:\.\d+)?)\s*['m]?\s*[,;\s/]*\s*([EW])\s*(\d{1,3})\s*[°d\s]\s*(\d{1,2}(?:\.\d+)?)\s*['m]?""", RegexOption.IGNORE_CASE)
+    private val DEC_SUFFIX_REGEX = Regex("""(\d{1,2}(?:\.\d+)?)\s*°?\s*([NS])\s*[,;\s/]*\s*(\d{1,3}(?:\.\d+)?)\s*°?\s*([EW])""", RegexOption.IGNORE_CASE)
+    private val DEC_PREFIX_REGEX = Regex("""([NS])\s*(\d{1,2}(?:\.\d+)?)\s*°?\s*[,;\s/]*\s*([EW])\s*(\d{1,3}(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
+    private val PLAIN_DEC_REGEX = Regex("""^\s*\(?\s*([+-]?\d{1,2}(?:\.\d+)?)\s*°?\s*[,;\s/]+\s*([+-]?\d{1,3}(?:\.\d+)?)\s*°?\s*\)?\s*$""")
+    private val EMBEDDED_DEC_REGEX = Regex("""(?<!\d)([+-]?\d{1,2}\.\d{3,})\s*[,;\s]+\s*([+-]?\d{1,3}\.\d{3,})(?!\d)""")
+    private val MGRS_REGEX = Regex("""(?:^|\b)(\d{1,2})\s*([C-HJ-NP-X])\s*([A-HJ-NP-Z]{2})\s*(\d{1,5}\s+\d{1,5}|\d{2,10})(?:\b|$)""", RegexOption.IGNORE_CASE)
+    private val UTM_REGEX = Regex("""(?:^|\b)(\d{1,2})\s*([C-HJ-NP-XNS])\s+(?:E\s*)?(\d{5,7}(?:\.\d+)?)\s*E?\s*[,;\s/]+\s*(?:N\s*)?(\d{5,8}(?:\.\d+)?)\s*N?(?:\b|$)""", RegexOption.IGNORE_CASE)
+
     fun parseCoordinates(input: String): LatLngPoint? {
-        val trimmed = input.trim()
-        val match = Regex("^(-?\\d{1,2}(?:\\.\\d+)?)\\s*[,\\s]+\\s*(-?\\d{1,3}(?:\\.\\d+)?)$")
-            .matchEntire(trimmed) ?: return null
-        val lat = match.groupValues[1].toDoubleOrNull() ?: return null
-        val lng = match.groupValues[2].toDoubleOrNull() ?: return null
-        if (lat !in -85.0511..85.0511 || lng !in -180.0..180.0) return null
+        val normalized = normalizeCoordInput(input)
+        if (normalized.isEmpty()) return null
+
+        // 1. Check URLs / geo: URIs first (Google Maps !3d!4d pin takes priority over @ viewport)
+        parseUrlCoordinates(normalized)?.let { return it }
+
+        // 2. Check plain / signed / parenthesized decimal degrees
+        PLAIN_DEC_REGEX.matchEntire(normalized)?.let { m ->
+            val lat = m.groupValues[1].toDoubleOrNull() ?: return@let
+            val lng = m.groupValues[2].toDoubleOrNull() ?: return@let
+            return validLatLng(lat, lng)
+        }
+
+        // 3. Check labeled decimal degrees (e.g. "lat: 28.6139, lng: 77.2090")
+        LABELED_DEC_REGEX.find(normalized)?.let { m ->
+            val lat = m.groupValues[1].toDoubleOrNull() ?: return@let
+            val lng = m.groupValues[2].toDoubleOrNull() ?: return@let
+            validLatLng(lat, lng)?.let { return it }
+        }
+
+        // 4. Check DMS (suffix then prefix)
+        DMS_SUFFIX_REGEX.find(normalized)?.let { m ->
+            val lat = dmsToDecimal(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.groupValues[4]) ?: return@let
+            val lng = dmsToDecimal(m.groupValues[5], m.groupValues[6], m.groupValues[7], m.groupValues[8]) ?: return@let
+            validLatLng(lat, lng)?.let { return it }
+        }
+        DMS_PREFIX_REGEX.find(normalized)?.let { m ->
+            val lat = dmsToDecimal(m.groupValues[2], m.groupValues[3], m.groupValues[4], m.groupValues[1]) ?: return@let
+            val lng = dmsToDecimal(m.groupValues[6], m.groupValues[7], m.groupValues[8], m.groupValues[5]) ?: return@let
+            validLatLng(lat, lng)?.let { return it }
+        }
+
+        // 5. Check DDM (degrees + decimal minutes)
+        DDM_SUFFIX_REGEX.find(normalized)?.let { m ->
+            val lat = ddmToDecimal(m.groupValues[1], m.groupValues[2], m.groupValues[3]) ?: return@let
+            val lng = ddmToDecimal(m.groupValues[4], m.groupValues[5], m.groupValues[6]) ?: return@let
+            validLatLng(lat, lng)?.let { return it }
+        }
+        DDM_PREFIX_REGEX.find(normalized)?.let { m ->
+            val lat = ddmToDecimal(m.groupValues[2], m.groupValues[3], m.groupValues[1]) ?: return@let
+            val lng = ddmToDecimal(m.groupValues[5], m.groupValues[6], m.groupValues[4]) ?: return@let
+            validLatLng(lat, lng)?.let { return it }
+        }
+
+        // 6. Check decimal degrees with hemisphere letters (e.g. "28.6139° N, 77.2090° E")
+        DEC_SUFFIX_REGEX.find(normalized)?.let { m ->
+            val latMag = m.groupValues[1].toDoubleOrNull() ?: return@let
+            val lngMag = m.groupValues[3].toDoubleOrNull() ?: return@let
+            val lat = if (m.groupValues[2].equals("S", true)) -latMag else latMag
+            val lng = if (m.groupValues[4].equals("W", true)) -lngMag else lngMag
+            validLatLng(lat, lng)?.let { return it }
+        }
+        DEC_PREFIX_REGEX.find(normalized)?.let { m ->
+            val latMag = m.groupValues[2].toDoubleOrNull() ?: return@let
+            val lngMag = m.groupValues[4].toDoubleOrNull() ?: return@let
+            val lat = if (m.groupValues[1].equals("S", true)) -latMag else latMag
+            val lng = if (m.groupValues[3].equals("W", true)) -lngMag else lngMag
+            validLatLng(lat, lng)?.let { return it }
+        }
+
+        // 7. Check MGRS Grid Reference (e.g. "43R FM 12345 67890" or "43RFM1234567890")
+        parseMgrs(normalized)?.let { return it }
+
+        // 8. Check UTM coordinates (e.g. "43R 716058 3167054")
+        parseUtm(normalized)?.let { return it }
+
+        // 9. Fallback: embedded high-precision decimal coordinate pair (e.g. "Pin 28.612912, 77.229510 India Gate")
+        EMBEDDED_DEC_REGEX.find(normalized)?.let { m ->
+            val lat = m.groupValues[1].toDoubleOrNull() ?: return@let
+            val lng = m.groupValues[2].toDoubleOrNull() ?: return@let
+            validLatLng(lat, lng)?.let { return it }
+        }
+
+        return null
+    }
+
+    private fun normalizeCoordInput(input: String): String =
+        input
+            .replace('\u00A0', ' ')
+            .replace('\u202F', ' ')
+            .replace('\u2007', ' ')
+            .replace('\u2009', ' ')
+            .replace('\n', ' ')
+            .replace('\r', ' ')
+            .replace('\t', ' ')
+            .replace('º', '°')
+            .replace('˚', '°')
+            .replace('′', '\'')
+            .replace('’', '\'')
+            .replace('‘', '\'')
+            .replace('´', '\'')
+            .replace('″', '"')
+            .replace('”', '"')
+            .replace('“', '"')
+            .replace('−', '-')
+            .replace('–', '-')
+            .trim()
+
+    private fun parseUrlCoordinates(input: String): LatLngPoint? {
+        for (regex in listOf(URL_3D_4D_REGEX, URL_OSM_MLAT_REGEX, URL_PARAM_REGEX, URL_HASH_MAP_REGEX, URL_AT_REGEX)) {
+            regex.find(input)?.let { m ->
+                val lat = m.groupValues[1].toDoubleOrNull() ?: return@let
+                val lng = m.groupValues[2].toDoubleOrNull() ?: return@let
+                validLatLng(lat, lng)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun dmsToDecimal(degStr: String, minStr: String, secStr: String, hemi: String): Double? {
+        val deg = degStr.toDoubleOrNull() ?: return null
+        val min = minStr.toDoubleOrNull() ?: return null
+        val sec = secStr.toDoubleOrNull() ?: return null
+        if (min >= 60.0 || sec >= 60.0) return null
+        val magnitude = deg + min / 60.0 + sec / 3600.0
+        return if (hemi.equals("S", true) || hemi.equals("W", true)) -magnitude else magnitude
+    }
+
+    private fun ddmToDecimal(degStr: String, minStr: String, hemi: String): Double? {
+        val deg = degStr.toDoubleOrNull() ?: return null
+        val min = minStr.toDoubleOrNull() ?: return null
+        if (min >= 60.0) return null
+        val magnitude = deg + min / 60.0
+        return if (hemi.equals("S", true) || hemi.equals("W", true)) -magnitude else magnitude
+    }
+
+    private fun validLatLng(lat: Double, lng: Double): LatLngPoint? {
+        if (!lat.isFinite() || !lng.isFinite()) return null
+        if (lat !in -WEB_MERCATOR_MAX_LAT..WEB_MERCATOR_MAX_LAT || lng !in -180.0..180.0) return null
         return LatLngPoint(lat, lng)
+    }
+
+    private fun parseMgrs(input: String): LatLngPoint? {
+        val match = MGRS_REGEX.find(input) ?: return null
+        val zone = match.groupValues[1].toIntOrNull() ?: return null
+        if (zone !in 1..60) return null
+        val bandChar = match.groupValues[2].uppercase()[0]
+        val bandIdx = MGRS_BAND_LETTERS.indexOf(bandChar)
+        if (bandIdx < 0) return null
+
+        val sq = match.groupValues[3].uppercase()
+        val colChar = sq[0]
+        val rowChar = sq[1]
+
+        val rawDigits = match.groupValues[4].trim()
+        val (eStr, nStr) = if (rawDigits.contains(' ')) {
+            val parts = rawDigits.split(Regex("""\s+"""))
+            if (parts.size != 2 || parts[0].length != parts[1].length) return null
+            parts[0] to parts[1]
+        } else {
+            if (rawDigits.length % 2 != 0) return null
+            val half = rawDigits.length / 2
+            rawDigits.substring(0, half) to rawDigits.substring(half)
+        }
+        if (eStr.length !in 1..5) return null
+
+        val colSet = MGRS_COL_SETS[(zone - 1) % 3]
+        val colIdx = colSet.indexOf(colChar)
+        if (colIdx < 0) return null
+
+        val rowOriginOffset = if (zone % 2 == 0) 5 else 0
+        val rawRowIdx = MGRS_ROW_LETTERS.indexOf(rowChar)
+        if (rawRowIdx < 0) return null
+        val rowIdx = (rawRowIdx - rowOriginOffset + 20) % 20
+
+        val scale = Math.pow(10.0, (5 - eStr.length).toDouble())
+        val easting = (colIdx + 1) * 100_000.0 + eStr.toDouble() * scale
+        val northingBase = rowIdx * 100_000.0 + nStr.toDouble() * scale
+
+        val minBandLat = -80.0 + bandIdx * 8.0
+        val isNorth = bandChar >= 'N'
+        val approxBandNorthing = approxMinBandNorthing(minBandLat, isNorth)
+        var northing = northingBase
+        while (northing < approxBandNorthing - 100_000.0) {
+            northing += 2_000_000.0
+        }
+
+        return utmToLatLng(zone, isNorth, easting, northing)
+    }
+
+    private fun parseUtm(input: String): LatLngPoint? {
+        val match = UTM_REGEX.find(input) ?: return null
+        val zone = match.groupValues[1].toIntOrNull() ?: return null
+        if (zone !in 1..60) return null
+        val bandOrHemi = match.groupValues[2].uppercase()[0]
+        val easting = match.groupValues[3].toDoubleOrNull() ?: return null
+        val northing = match.groupValues[4].toDoubleOrNull() ?: return null
+        if (easting !in 100_000.0..900_000.0 || northing !in 0.0..10_000_000.0) return null
+        val isNorth = when (bandOrHemi) {
+            'N' -> true
+            // Disambiguate MGRS band S (32°-40°N, northing ~3.5-4.4M) from Southern hemisphere S (>5.0M)
+            'S' -> northing < 5_000_000.0
+            else -> bandOrHemi >= 'N'
+        }
+        return utmToLatLng(zone, isNorth, easting, northing)
+    }
+
+    private fun approxMinBandNorthing(minLatDeg: Double, isNorth: Boolean): Double {
+        val lat = Math.toRadians(minLatDeg)
+        val e2 = WGS84_E2
+        val e4 = e2 * e2
+        val e6 = e4 * e2
+        val m = WGS84_A * (
+            (1.0 - e2 / 4.0 - 3.0 * e4 / 64.0 - 5.0 * e6 / 256.0) * lat -
+                (3.0 * e2 / 8.0 + 3.0 * e4 / 32.0 + 45.0 * e6 / 1024.0) * sin(2.0 * lat) +
+                (15.0 * e4 / 256.0 + 45.0 * e6 / 1024.0) * sin(4.0 * lat) -
+                (35.0 * e6 / 3072.0) * sin(6.0 * lat)
+            )
+        val northing = UTM_K0 * m
+        return if (isNorth) northing else northing + 10_000_000.0
+    }
+
+    private fun utmToLatLng(zone: Int, isNorth: Boolean, easting: Double, northing: Double): LatLngPoint? {
+        val x = easting - 500_000.0
+        val y = if (isNorth) northing else northing - 10_000_000.0
+
+        val e2 = WGS84_E2
+        val e4 = e2 * e2
+        val e6 = e4 * e2
+        val ep2 = e2 / (1.0 - e2)
+
+        val m = y / UTM_K0
+        val mu = m / (WGS84_A * (1.0 - e2 / 4.0 - 3.0 * e4 / 64.0 - 5.0 * e6 / 256.0))
+        val e1 = (1.0 - sqrt(1.0 - e2)) / (1.0 + sqrt(1.0 - e2))
+
+        val phi1 = mu +
+            (3.0 * e1 / 2.0 - 27.0 * e1 * e1 * e1 / 32.0) * sin(2.0 * mu) +
+            (21.0 * e1 * e1 / 16.0 - 55.0 * e1 * e1 * e1 * e1 / 32.0) * sin(4.0 * mu) +
+            (151.0 * e1 * e1 * e1 / 96.0) * sin(6.0 * mu) +
+            (1097.0 * e1 * e1 * e1 * e1 / 512.0) * sin(8.0 * mu)
+
+        val sinPhi = sin(phi1)
+        val cosPhi = cos(phi1)
+        val tanPhi = sinPhi / cosPhi
+        val c1 = ep2 * cosPhi * cosPhi
+        val t1 = tanPhi * tanPhi
+        val n1 = WGS84_A / sqrt(1.0 - e2 * sinPhi * sinPhi)
+        val r1 = WGS84_A * (1.0 - e2) / Math.pow(1.0 - e2 * sinPhi * sinPhi, 1.5)
+        val d = x / (n1 * UTM_K0)
+
+        val d2 = d * d
+        val d3 = d2 * d
+        val d4 = d2 * d2
+        val d5 = d4 * d
+        val d6 = d4 * d2
+
+        val latRad = phi1 - (n1 * tanPhi / r1) * (
+            d2 / 2.0 -
+                (5.0 + 3.0 * t1 + 10.0 * c1 - 4.0 * c1 * c1 - 9.0 * ep2) * d4 / 24.0 +
+                (61.0 + 90.0 * t1 + 298.0 * c1 + 45.0 * t1 * t1 - 252.0 * ep2 - 3.0 * c1 * c1) * d6 / 720.0
+            )
+        val lonOrigin = Math.toRadians(((zone - 1) * 6 - 180 + 3).toDouble())
+        val lngRad = lonOrigin + (
+            d -
+                (1.0 + 2.0 * t1 + c1) * d3 / 6.0 +
+                (5.0 - 2.0 * c1 + 28.0 * t1 - 3.0 * c1 * c1 + 8.0 * ep2 + 24.0 * t1 * t1) * d5 / 120.0
+            ) / cosPhi
+
+        return validLatLng(Math.toDegrees(latRad), Math.toDegrees(lngRad))
     }
 
     fun formatCoord(lat: Double, lng: Double, decimals: Int = 5): String {

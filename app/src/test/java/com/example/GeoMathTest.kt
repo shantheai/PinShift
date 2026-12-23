@@ -128,4 +128,103 @@ class GeoMathTest {
         assertTrue(moved.longitude.isFinite())
         assertTrue(moved.longitude in -180.0..180.0)
     }
+
+    @Test
+    fun parseCoordinates_dmsAndDdmAndHemisphereFormats() {
+        // India Gate in DMS with Unicode primes and non-breaking space
+        val dms = GeoMath.parseCoordinates("28°36′46.5″N\u00A077°13′46.2″E")
+        assertNotNull(dms)
+        assertEquals(28.612917, dms!!.latitude, 1e-4)
+        assertEquals(77.229500, dms.longitude, 1e-4)
+
+        // Hemisphere prefix DMS
+        val dmsPrefix = GeoMath.parseCoordinates("N 28° 36' 46.5\", E 77° 13' 46.2\"")
+        assertNotNull(dmsPrefix)
+        assertEquals(28.612917, dmsPrefix!!.latitude, 1e-4)
+        assertEquals(77.229500, dmsPrefix.longitude, 1e-4)
+
+        // DDM (degrees decimal minutes)
+        val ddm = GeoMath.parseCoordinates("28° 36.775' N, 77° 13.770' E")
+        assertNotNull(ddm)
+        assertEquals(28.612917, ddm!!.latitude, 1e-4)
+        assertEquals(77.229500, ddm.longitude, 1e-4)
+
+        // Decimal with degree symbols and hemisphere letters (Sydney)
+        val decHemi = GeoMath.parseCoordinates("33.8688° S, 151.2093° E")
+        assertNotNull(decHemi)
+        assertEquals(-33.8688, decHemi!!.latitude, 1e-4)
+        assertEquals(151.2093, decHemi.longitude, 1e-4)
+    }
+
+    @Test
+    fun parseCoordinates_signedParenthesizedLabeledAndEmbedded() {
+        val parens = GeoMath.parseCoordinates("(+28.612912, +77.229510)")
+        assertNotNull(parens)
+        assertEquals(28.612912, parens!!.latitude, 1e-6)
+        assertEquals(77.229510, parens.longitude, 1e-6)
+
+        val labeled = GeoMath.parseCoordinates("lat: 28.612912, lng: 77.229510")
+        assertNotNull(labeled)
+        assertEquals(28.612912, labeled!!.latitude, 1e-6)
+        assertEquals(77.229510, labeled.longitude, 1e-6)
+
+        val embedded = GeoMath.parseCoordinates("Dropped pin 28.612912, 77.229510 New Delhi")
+        assertNotNull(embedded)
+        assertEquals(28.612912, embedded!!.latitude, 1e-6)
+        assertEquals(77.229510, embedded.longitude, 1e-6)
+
+        // Must NOT falsely parse normal street addresses
+        assertNull(GeoMath.parseCoordinates("12, 4th Main Road, Bengaluru"))
+    }
+
+    @Test
+    fun parseCoordinates_mapsUrlsAndGeoUris() {
+        val geo = GeoMath.parseCoordinates("geo:28.612912,77.229510?z=16")
+        assertNotNull(geo)
+        assertEquals(28.612912, geo!!.latitude, 1e-6)
+        assertEquals(77.229510, geo.longitude, 1e-6)
+
+        val gmapsQuery = GeoMath.parseCoordinates("https://www.google.com/maps?q=28.612912,77.229510")
+        assertNotNull(gmapsQuery)
+        assertEquals(28.612912, gmapsQuery!!.latitude, 1e-6)
+
+        // !3d!4d exact pin must take precedence over @ viewport center
+        val gmapsPlace = GeoMath.parseCoordinates(
+            "https://www.google.com/maps/place/Test/@28.600000,77.200000,15z/data=!3m1!4b1!4m5!3m4!1s0x0:0x0!8m2!3d28.612912!4d77.229510"
+        )
+        assertNotNull(gmapsPlace)
+        assertEquals(28.612912, gmapsPlace!!.latitude, 1e-6)
+        assertEquals(77.229510, gmapsPlace.longitude, 1e-6)
+
+        val osm = GeoMath.parseCoordinates("https://www.openstreetmap.org/?mlat=28.612912&mlon=77.229510#map=16/28.61/77.22")
+        assertNotNull(osm)
+        assertEquals(28.612912, osm!!.latitude, 1e-6)
+        assertEquals(77.229510, osm.longitude, 1e-6)
+    }
+
+    @Test
+    fun parseCoordinates_mgrsAndUtmGridReferences() {
+        // Times Square NYC in spaced MGRS (18T WL 85633 12388) -> 40.7580, -73.9855
+        val nyc = GeoMath.parseCoordinates("18T WL 85633 12388")
+        assertNotNull(nyc)
+        assertEquals(40.7580, nyc!!.latitude, 0.0002)
+        assertEquals(-73.9855, nyc.longitude, 0.0002)
+
+        // India Gate New Delhi in compact MGRS (43RGM1798767131) -> 28.6129, 77.2295
+        val delhiMgrs = GeoMath.parseCoordinates("GR: 43RGM1798767131")
+        assertNotNull(delhiMgrs)
+        assertEquals(28.6129, delhiMgrs!!.latitude, 0.0002)
+        assertEquals(77.2295, delhiMgrs.longitude, 0.0002)
+
+        // India Gate New Delhi in UTM (43R 717987 3167131) -> 28.6129, 77.2295
+        val delhiUtm = GeoMath.parseCoordinates("43R 717987 3167131")
+        assertNotNull(delhiUtm)
+        assertEquals(28.6129, delhiUtm!!.latitude, 0.0002)
+        assertEquals(77.2295, delhiUtm.longitude, 0.0002)
+
+        // Northern India MGRS band S (32°-40°N) must NOT be flipped into Southern hemisphere
+        val kashmir = GeoMath.parseCoordinates("43S 481500 3772000")
+        assertNotNull(kashmir)
+        assertTrue("Expected northern latitude for 43S, got ${kashmir!!.latitude}", kashmir.latitude > 30.0)
+    }
 }

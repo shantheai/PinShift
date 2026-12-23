@@ -203,7 +203,10 @@ fun MapScreen(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(
-                        onSearch = { focusManager.clearFocus() }
+                        onSearch = {
+                            focusManager.clearFocus()
+                            viewModel.submitSearch()
+                        }
                     ),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = Color.Transparent,

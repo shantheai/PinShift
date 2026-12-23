@@ -313,6 +313,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             localState.update { it.copy(searchResults = emptyList(), isSearching = false) }
             return
         }
+
+        // Resolve pasted coordinates / GR immediately without hitting Nominatim
+        GeoMath.parseCoordinates(query)?.let { point ->
+            val formatted = GeoMath.formatCoord(point.latitude, point.longitude, 6)
+            localState.update {
+                it.copy(
+                    searchResults = listOf(
+                        SearchResult(
+                            displayName = formatted,
+                            shortTitle = formatted,
+                            subtitle = app.getString(R.string.search_exact_coords_subtitle),
+                            latitude = point.latitude,
+                            longitude = point.longitude
+                        )
+                    ),
+                    isSearching = false,
+                    searchError = null
+                )
+            }
+            return
+        }
+
         searchJob = viewModelScope.launch {
             delay(450L)
             localState.update { it.copy(isSearching = true, searchError = null) }
@@ -340,6 +362,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun submitSearch() {
+        val current = localState.value
+        val direct = GeoMath.parseCoordinates(current.searchQuery)
+        if (direct != null) {
+            val formatted = GeoMath.formatCoord(direct.latitude, direct.longitude, 6)
+            selectSearchResult(
+                SearchResult(
+                    displayName = formatted,
+                    shortTitle = formatted,
+                    subtitle = app.getString(R.string.search_exact_coords_subtitle),
+                    latitude = direct.latitude,
+                    longitude = direct.longitude
+                )
+            )
+            return
+        }
+        if (current.searchResults.size == 1) {
+            selectSearchResult(current.searchResults.first())
+        }
+    }
+
     fun selectSearchResult(item: SearchResult) {
         searchJob?.cancel()
         reverseGeocodeJob?.cancel()
@@ -354,7 +397,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 searchResults = emptyList(),
                 isSearching = false,
                 searchError = null,
-                cameraRequest = MapCameraRequest(item.latitude, item.longitude, zoom = 16.0)
+                cameraRequest = MapCameraRequest(item.latitude, item.longitude, zoom = 17.0)
             )
         }
         scheduleLastCoordSave(item.latitude, item.longitude)
