@@ -76,6 +76,9 @@
     <string name="dock_route_hint">Tap map to place waypoints</string>
     <string name="dock_route_summary">%1$d stops • %2$s • ETA %3$s</string>
     <string name="dock_route_speed">Speed %1$d km/h</string>
+    <string name="dock_route_snapping">Matching roads…</string>
+    <string name="dock_route_fallback">Direct line (roads unavailable)</string>
+    <string name="dock_route_roads_ready">Road path (%1$s)</string>
     <string name="dock_waypoint_jump_hint">Jumped to stop %1$d</string>
     <string name="default_route_name">Custom Route</string>
     <string name="copied_coords">Copied %1$s</string>
@@ -140,6 +143,7 @@
     <string name="msg_max_waypoints">Maximum of %1$d waypoints reached.</string>
     <string name="msg_route_need_two_start">Tap at least 2 points on the map to start a route.</string>
     <string name="msg_route_need_two_save">Add at least 2 waypoints before saving.</string>
+    <string name="msg_route_direct_fallback">Couldn\'t match roads — using direct line.</string>
     <string name="msg_location_permission_jump">Grant location permission to jump to your current location.</string>
     <string name="msg_turn_on_gps">Turn on Location (GPS) in device settings.</string>
     <string name="msg_gps_unavailable">Couldn\'t get a GPS fix yet. Try again in a moment.</string>

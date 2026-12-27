@@ -149,6 +149,7 @@ fun OsmMapView(
     mapStyle: MapTileStyle,
     cameraRequest: MapCameraRequest?,
     draftWaypoints: List<LatLngPoint>,
+    routePathPoints: List<LatLngPoint> = draftWaypoints,
     deviceLocation: LatLngPoint?,
     showRouteWaypoints: Boolean,
     onCameraRequestHandled: () -> Unit,
@@ -274,6 +275,15 @@ fun OsmMapView(
     }
 
     // PERF-01 fix: split static route/waypoint overlays from per-tick beacon repositioning
+    val routeLineCasing = remember {
+        Polyline().apply {
+            outlinePaint.color = android.graphics.Color.argb(175, 11, 15, 20)
+            outlinePaint.strokeWidth = 15f
+            outlinePaint.strokeCap = Paint.Cap.ROUND
+            outlinePaint.strokeJoin = Paint.Join.ROUND
+            outlinePaint.isAntiAlias = true
+        }
+    }
     val routeLine = remember {
         Polyline().apply {
             outlinePaint.color = SignalCyan.toArgb()
@@ -310,28 +320,57 @@ fun OsmMapView(
     val waypointMarkers = remember { mutableListOf<Marker>() }
 
     val isLive = liveSession.status == SessionStatus.ACTIVE || liveSession.status == SessionStatus.PAUSED
-    val displayedRoutePoints = remember(showRouteWaypoints, isLive, liveSession.mode, liveSession.routeWaypoints, draftWaypoints) {
-        val shouldShow = showRouteWaypoints || (isLive && liveSession.mode == SimulationMode.ROUTE)
-        if (!shouldShow) {
+    val shouldShowRoute = showRouteWaypoints || (isLive && liveSession.mode == SimulationMode.ROUTE)
+    val displayedPathPoints = remember(
+        shouldShowRoute,
+        isLive,
+        liveSession.mode,
+        liveSession.routeWaypoints,
+        routePathPoints,
+        draftWaypoints
+    ) {
+        if (!shouldShowRoute) {
             emptyList()
         } else if (isLive && liveSession.mode == SimulationMode.ROUTE && liveSession.routeWaypoints.size >= 2) {
             liveSession.routeWaypoints
+        } else if (routePathPoints.size >= 2) {
+            routePathPoints
+        } else {
+            draftWaypoints
+        }
+    }
+    val displayedStopMarkers = remember(
+        shouldShowRoute,
+        isLive,
+        liveSession.mode,
+        liveSession.routeStops,
+        liveSession.routeWaypoints,
+        draftWaypoints
+    ) {
+        if (!shouldShowRoute) {
+            emptyList()
+        } else if (isLive && liveSession.mode == SimulationMode.ROUTE) {
+            liveSession.routeStops.ifEmpty { liveSession.routeWaypoints }
         } else {
             draftWaypoints
         }
     }
 
-    // Rebuild route polyline & numbered waypoint bitmaps ONLY when waypoint list actually changes
-    LaunchedEffect(displayedRoutePoints) {
+    // Rebuild road polyline & numbered stop badges ONLY when the path or stop list actually changes
+    LaunchedEffect(displayedPathPoints, displayedStopMarkers) {
+        mapView.overlays.remove(routeLineCasing)
         mapView.overlays.remove(routeLine)
         waypointMarkers.forEach { mapView.overlays.remove(it) }
         waypointMarkers.clear()
 
-        if (displayedRoutePoints.size >= 2) {
-            routeLine.setPoints(displayedRoutePoints.map { GeoPoint(it.latitude, it.longitude) })
+        if (displayedPathPoints.size >= 2) {
+            val geoPoints = displayedPathPoints.map { GeoPoint(it.latitude, it.longitude) }
+            routeLineCasing.setPoints(geoPoints)
+            routeLine.setPoints(geoPoints)
+            mapView.overlays.add(routeLineCasing)
             mapView.overlays.add(routeLine)
         }
-        displayedRoutePoints.forEachIndexed { idx, pt ->
+        displayedStopMarkers.forEachIndexed { idx, pt ->
             val marker = Marker(mapView).apply {
                 position = GeoPoint(pt.latitude, pt.longitude)
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
@@ -339,7 +378,7 @@ fun OsmMapView(
                     context = context,
                     number = idx + 1,
                     isStart = idx == 0,
-                    isEnd = idx == displayedRoutePoints.lastIndex
+                    isEnd = idx == displayedStopMarkers.lastIndex
                 )
                 setInfoWindow(null)
                 setOnMarkerClickListener { _, _ ->
@@ -347,7 +386,11 @@ fun OsmMapView(
                     val liveRoute = (current.status == SessionStatus.ACTIVE || current.status == SessionStatus.PAUSED) &&
                         current.mode == SimulationMode.ROUTE
                     if (liveRoute) {
-                        MockSessionController.requestJumpToWaypoint(idx)
+                        val jumpIdx = com.example.util.GeoMath.findNearestPointIndex(
+                            current.routeWaypoints,
+                            pt
+                        )
+                        MockSessionController.requestJumpToWaypoint(jumpIdx)
                         latestOnWaypointJump(idx + 1)
                         true
                     } else {

@@ -32,6 +32,10 @@ object MockSessionController {
         private set
 
     @Volatile
+    var pendingRouteStops: List<LatLngPoint> = emptyList()
+        private set
+
+    @Volatile
     var configuredSpeedKmh: Float = 12f
 
     @Volatile
@@ -154,7 +158,8 @@ object MockSessionController {
         waypoints: List<LatLngPoint>,
         speedKmh: Float,
         loopMode: LoopMode,
-        preserveTimerAndPause: Boolean = false
+        preserveTimerAndPause: Boolean = false,
+        stops: List<LatLngPoint> = waypoints
     ) {
         if (waypoints.size < 2) {
             _sessionState.update {
@@ -168,6 +173,7 @@ object MockSessionController {
         configuredSpeedKmh = clampSpeedKmh(speedKmh)
         activeLoopMode = loopMode
         pendingRouteWaypoints = waypoints.toList()
+        pendingRouteStops = stops.toList()
         val intent = Intent(context, MockLocationService::class.java).apply {
             action = MockLocationService.ACTION_START_ROUTE
             putExtra(MockLocationService.EXTRA_ROUTE_ID, routeId ?: -1L)
@@ -224,7 +230,8 @@ object MockSessionController {
                         waypoints = state.routeWaypoints,
                         speedKmh = configuredSpeedKmh,
                         loopMode = activeLoopMode,
-                        preserveTimerAndPause = true
+                        preserveTimerAndPause = true,
+                        stops = state.routeStops.ifEmpty { state.routeWaypoints }
                     )
                 }
             }

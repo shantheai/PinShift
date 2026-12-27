@@ -261,4 +261,27 @@ class GeoMathTest {
         assertEquals("--", GeoMath.formatEta(Double.POSITIVE_INFINITY, 10f))
         assertEquals("--", GeoMath.formatEta(100.0, Float.POSITIVE_INFINITY))
     }
+
+    @Test
+    fun findNearestPointIndex_returnsClosestVertex() {
+        val path = listOf(
+            LatLngPoint(28.6100, 77.2200),
+            LatLngPoint(28.6150, 77.2250),
+            LatLngPoint(28.6200, 77.2300)
+        )
+        assertEquals(0, GeoMath.findNearestPointIndex(path, LatLngPoint(28.6101, 77.2201)))
+        assertEquals(1, GeoMath.findNearestPointIndex(path, LatLngPoint(28.6149, 77.2252)))
+        assertEquals(2, GeoMath.findNearestPointIndex(path, LatLngPoint(28.6250, 77.2350)))
+        assertEquals(0, GeoMath.findNearestPointIndex(emptyList(), LatLngPoint(0.0, 0.0)))
+    }
+
+    @Test
+    fun downsamplePath_preservesEndpointsAndCapsSize() {
+        val dense = (0 until 100).map { i -> LatLngPoint(28.0 + i * 0.001, 77.0) }
+        val reduced = GeoMath.downsamplePath(dense, maxPoints = 10)
+        assertEquals(10, reduced.size)
+        assertEquals(dense.first(), reduced.first())
+        assertEquals(dense.last(), reduced.last())
+        assertEquals(dense, GeoMath.downsamplePath(dense, maxPoints = 200))
+    }
 }

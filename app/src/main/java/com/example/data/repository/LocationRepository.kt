@@ -74,9 +74,11 @@ class LocationRepository(private val dao: PinShiftDao) {
         name: String,
         points: List<LatLngPoint>,
         speedKmh: Float,
-        loopMode: LoopMode
+        loopMode: LoopMode,
+        totalDistanceMeters: Double? = null
     ): Long {
-        val distance = GeoMath.totalDistanceMeters(points)
+        val distance = totalDistanceMeters?.takeIf { it.isFinite() && it >= 0.0 }
+            ?: GeoMath.totalDistanceMeters(points)
         val route = RouteEntity(
             name = name,
             speedKmh = speedKmh,

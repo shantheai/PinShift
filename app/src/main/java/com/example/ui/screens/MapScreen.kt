@@ -117,6 +117,7 @@ fun MapScreen(
             mapStyle = state.settings.mapStyle,
             cameraRequest = state.cameraRequest,
             draftWaypoints = state.draftWaypoints,
+            routePathPoints = state.activeRoutePath,
             deviceLocation = state.deviceLocation,
             showRouteWaypoints = state.selectedMode == SimulationMode.ROUTE,
             onCameraRequestHandled = viewModel::onCameraRequestHandled,
@@ -394,6 +395,7 @@ fun MapScreen(
                 onJoystickSpeedChanged = viewModel::updateJoystickSpeed,
                 onRouteSpeedChanged = viewModel::updateDraftRouteSpeed,
                 onLoopModeChanged = viewModel::updateDraftLoopMode,
+                onRouteProfileChanged = viewModel::updateDraftRouteProfile,
                 onUndoWaypoint = viewModel::undoLastWaypoint,
                 onClearWaypoints = viewModel::clearDraftWaypoints,
                 onSaveRouteClick = { viewModel.setSaveRouteDialogVisible(true) }

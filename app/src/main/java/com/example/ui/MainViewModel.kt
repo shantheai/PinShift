@@ -11,6 +11,7 @@ import com.example.data.model.LatLngPoint
 import com.example.data.model.LocationCategory
 import com.example.data.model.LoopMode
 import com.example.data.model.MapTileStyle
+import com.example.data.model.RouteProfile
 import com.example.data.model.SavedLocation
 import com.example.data.model.SavedRoute
 import com.example.data.model.SearchResult
@@ -56,6 +57,10 @@ data class MainUiState(
     val selectedMode: SimulationMode = SimulationMode.STATIC,
     val joystickSpeedKmh: Float = 12f,
     val draftWaypoints: List<LatLngPoint> = emptyList(),
+    val draftRoadPoints: List<LatLngPoint> = emptyList(),
+    val draftRouteProfile: RouteProfile = RouteProfile.DRIVING,
+    val isRoutingPath: Boolean = false,
+    val routeIsFallback: Boolean = false,
     val draftRouteSpeedKmh: Float = 18f,
     val draftLoopMode: LoopMode = LoopMode.LOOP,
     val draftRouteName: String = "",
@@ -74,8 +79,11 @@ data class MainUiState(
     val savedRoutes: List<SavedRoute> = emptyList(),
     val settings: SimulationSettings = SimulationSettings()
 ) {
+    val activeRoutePath: List<LatLngPoint>
+        get() = if (draftRoadPoints.size >= 2) draftRoadPoints else draftWaypoints
+
     val draftRouteDistanceMeters: Double
-        get() = GeoMath.totalDistanceMeters(draftWaypoints)
+        get() = GeoMath.totalDistanceMeters(activeRoutePath)
 }
 
 sealed interface UiEvent {
@@ -102,6 +110,10 @@ private data class LocalScreenState(
     val selectedMode: SimulationMode = SimulationMode.STATIC,
     val joystickSpeedKmh: Float = 12f,
     val draftWaypoints: List<LatLngPoint> = emptyList(),
+    val draftRoadPoints: List<LatLngPoint> = emptyList(),
+    val draftRouteProfile: RouteProfile = RouteProfile.DRIVING,
+    val isRoutingPath: Boolean = false,
+    val routeIsFallback: Boolean = false,
     val draftRouteSpeedKmh: Float = 18f,
     val draftLoopMode: LoopMode = LoopMode.LOOP,
     val draftRouteName: String = "",
@@ -123,6 +135,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val locationRepo = app.locationRepository
     private val preferencesStore = app.preferencesStore
     private val geocodingRepo = app.geocodingRepository
+    private val routingRepo = app.routingRepository
 
     private val localState = MutableStateFlow(
         LocalScreenState(setupReadiness = SetupChecker.check(application))
@@ -135,6 +148,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var reverseGeocodeJob: Job? = null
     private var saveCoordJob: Job? = null
     private var locateJob: Job? = null
+    private var routeFetchJob: Job? = null
+    private var startRouteJob: Job? = null
     private var pendingHistory: PendingHistoryRecord? = null
     private var hasPromptedNotifications = false
     private var pendingLocateAfterPermission = false
@@ -157,6 +172,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             selectedMode = local.selectedMode,
             joystickSpeedKmh = local.joystickSpeedKmh,
             draftWaypoints = local.draftWaypoints,
+            draftRoadPoints = local.draftRoadPoints,
+            draftRouteProfile = local.draftRouteProfile,
+            isRoutingPath = local.isRoutingPath,
+            routeIsFallback = local.routeIsFallback,
             draftRouteSpeedKmh = local.draftRouteSpeedKmh,
             draftLoopMode = local.draftLoopMode,
             draftRouteName = local.draftRouteName,
@@ -435,21 +454,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             return
         }
-        localState.update { it.copy(draftWaypoints = it.draftWaypoints + point) }
+        val next = current + point
+        localState.update {
+            it.copy(
+                draftWaypoints = next,
+                draftRoadPoints = emptyList(),
+                routeIsFallback = false
+            )
+        }
+        scheduleRouteFetch(debounceMs = 250L)
     }
 
     fun undoLastWaypoint() {
+        val current = localState.value.draftWaypoints
+        if (current.isEmpty()) return
+        val next = current.dropLast(1)
+        startRouteJob?.cancel()
         localState.update {
-            if (it.draftWaypoints.isNotEmpty()) {
-                it.copy(draftWaypoints = it.draftWaypoints.dropLast(1))
-            } else {
-                it
-            }
+            it.copy(
+                draftWaypoints = next,
+                draftRoadPoints = emptyList(),
+                routeIsFallback = false,
+                isRoutingPath = false
+            )
+        }
+        if (next.size >= 2) {
+            scheduleRouteFetch(debounceMs = 200L)
+        } else {
+            routeFetchJob?.cancel()
         }
     }
 
     fun clearDraftWaypoints() {
-        localState.update { it.copy(draftWaypoints = emptyList(), draftRouteName = "") }
+        routeFetchJob?.cancel()
+        startRouteJob?.cancel()
+        localState.update {
+            it.copy(
+                draftWaypoints = emptyList(),
+                draftRoadPoints = emptyList(),
+                draftRouteName = "",
+                isRoutingPath = false,
+                routeIsFallback = false
+            )
+        }
     }
 
     fun updateDraftRouteSpeed(speedKmh: Float) {
@@ -461,8 +508,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateDraftLoopMode(mode: LoopMode) {
+        val prev = localState.value.draftLoopMode
         localState.update { it.copy(draftLoopMode = mode) }
         MockSessionController.updateLoopMode(mode)
+        val closeChanged = (prev == LoopMode.LOOP) != (mode == LoopMode.LOOP)
+        if (closeChanged && localState.value.draftWaypoints.size >= 2 &&
+            localState.value.draftRouteProfile != RouteProfile.STRAIGHT
+        ) {
+            localState.update { it.copy(draftRoadPoints = emptyList(), routeIsFallback = false) }
+            scheduleRouteFetch(debounceMs = 150L)
+        }
+    }
+
+    fun updateDraftRouteProfile(profile: RouteProfile) {
+        if (localState.value.draftRouteProfile == profile) return
+        localState.update {
+            it.copy(
+                draftRouteProfile = profile,
+                draftRoadPoints = emptyList(),
+                routeIsFallback = false,
+                isRoutingPath = false
+            )
+        }
+        if (localState.value.draftWaypoints.size >= 2) {
+            scheduleRouteFetch(debounceMs = 0L)
+        } else {
+            routeFetchJob?.cancel()
+        }
     }
 
     // Primary Spoofing Actions
@@ -514,15 +586,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     return
                 }
                 val name = state.draftRouteName.ifBlank { "Live Route (${state.draftWaypoints.size} stops)" }
-                val first = state.draftWaypoints.first()
-                pendingHistory = PendingHistoryRecord(name, first.latitude, first.longitude, SimulationMode.ROUTE)
-                MockSessionController.startRoute(
+                launchResolvedRoute(
                     context = context,
                     routeId = null,
                     routeName = name,
-                    waypoints = state.draftWaypoints,
+                    stops = state.draftWaypoints,
+                    precomputedPath = state.draftRoadPoints.takeIf { it.size >= 2 },
                     speedKmh = state.draftRouteSpeedKmh,
-                    loopMode = state.draftLoopMode
+                    loopMode = state.draftLoopMode,
+                    profile = state.draftRouteProfile
                 )
             }
         }
@@ -706,12 +778,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val finalName = name.trim().ifBlank { "Route (${points.size} stops)" }
+        val activePath = localState.value.draftRoadPoints.takeIf { it.size >= 2 } ?: points
+        val routedDistance = GeoMath.totalDistanceMeters(activePath)
         viewModelScope.launch {
             locationRepo.saveRoute(
                 name = finalName,
                 points = points,
                 speedKmh = localState.value.draftRouteSpeedKmh,
-                loopMode = localState.value.draftLoopMode
+                loopMode = localState.value.draftLoopMode,
+                totalDistanceMeters = routedDistance
             )
             localState.update { it.copy(showSaveRouteDialog = false, draftRouteName = finalName) }
             _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_saved_route, finalName)))
@@ -776,12 +851,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val points = route.waypoints.map { LatLngPoint(it.latitude, it.longitude) }
         if (points.size < 2) return
         reverseGeocodeJob?.cancel()
+        routeFetchJob?.cancel()
+        startRouteJob?.cancel()
         hasUserMovedTarget = true
         val first = points.first()
+        val profile = localState.value.draftRouteProfile
         localState.update {
             it.copy(
                 selectedMode = SimulationMode.ROUTE,
                 draftWaypoints = points,
+                draftRoadPoints = emptyList(),
+                isRoutingPath = false,
+                routeIsFallback = false,
                 draftRouteSpeedKmh = clampSpeedKmh(route.speedKmh),
                 draftLoopMode = route.loopMode,
                 draftRouteName = route.name,
@@ -799,31 +880,151 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val readiness = localState.value.setupReadiness
             if (readiness.isReadyToSpoof) {
                 maybePromptNotificationPermission(readiness)
-                pendingHistory = PendingHistoryRecord(route.name, first.latitude, first.longitude, SimulationMode.ROUTE)
-                MockSessionController.startRoute(
+                launchResolvedRoute(
                     context = context,
                     routeId = route.id,
                     routeName = route.name,
-                    waypoints = points,
+                    stops = points,
+                    precomputedPath = null,
                     speedKmh = clampSpeedKmh(route.speedKmh),
-                    loopMode = route.loopMode
+                    loopMode = route.loopMode,
+                    profile = profile
                 )
             } else {
+                scheduleRouteFetch(debounceMs = 0L)
                 localState.update { it.copy(showSetupSheet = true) }
             }
+        } else {
+            scheduleRouteFetch(debounceMs = 0L)
         }
     }
 
     fun startNewRouteDraft() {
+        routeFetchJob?.cancel()
+        startRouteJob?.cancel()
         localState.update {
             it.copy(
                 selectedMode = SimulationMode.ROUTE,
                 draftWaypoints = emptyList(),
-                draftRouteName = ""
+                draftRoadPoints = emptyList(),
+                draftRouteName = "",
+                isRoutingPath = false,
+                routeIsFallback = false
             )
         }
         _events.tryEmit(UiEvent.NavigateToMap)
         _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_tap_map_waypoints)))
+    }
+
+    private fun scheduleRouteFetch(debounceMs: Long) {
+        routeFetchJob?.cancel()
+        val snapshot = localState.value
+        val stops = snapshot.draftWaypoints
+        val profile = snapshot.draftRouteProfile
+        val closeLoop = snapshot.draftLoopMode == LoopMode.LOOP
+        if (stops.size < 2) {
+            localState.update {
+                it.copy(draftRoadPoints = emptyList(), isRoutingPath = false, routeIsFallback = false)
+            }
+            return
+        }
+        if (profile == RouteProfile.STRAIGHT) {
+            localState.update {
+                it.copy(draftRoadPoints = stops, isRoutingPath = false, routeIsFallback = false)
+            }
+            return
+        }
+
+        routeFetchJob = viewModelScope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
+            localState.update { it.copy(isRoutingPath = true, routeIsFallback = false) }
+            val result = routingRepo.fetchRoadRoute(stops, profile, closeLoop = closeLoop)
+            val current = localState.value
+            if (current.draftWaypoints != stops ||
+                current.draftRouteProfile != profile ||
+                (current.draftLoopMode == LoopMode.LOOP) != closeLoop
+            ) {
+                return@launch
+            }
+            localState.update {
+                it.copy(
+                    draftRoadPoints = result.points,
+                    isRoutingPath = false,
+                    routeIsFallback = !result.isRoadSnapped
+                )
+            }
+        }
+    }
+
+    private fun launchResolvedRoute(
+        context: Context,
+        routeId: Long?,
+        routeName: String,
+        stops: List<LatLngPoint>,
+        precomputedPath: List<LatLngPoint>?,
+        speedKmh: Float,
+        loopMode: LoopMode,
+        profile: RouteProfile
+    ) {
+        startRouteJob?.cancel()
+        val first = stops.first()
+        if (precomputedPath != null && precomputedPath.size >= 2) {
+            pendingHistory = PendingHistoryRecord(routeName, first.latitude, first.longitude, SimulationMode.ROUTE)
+            MockSessionController.startRoute(
+                context = context,
+                routeId = routeId,
+                routeName = routeName,
+                waypoints = precomputedPath,
+                speedKmh = speedKmh,
+                loopMode = loopMode,
+                stops = stops
+            )
+            return
+        }
+
+        if (profile == RouteProfile.STRAIGHT) {
+            pendingHistory = PendingHistoryRecord(routeName, first.latitude, first.longitude, SimulationMode.ROUTE)
+            MockSessionController.startRoute(
+                context = context,
+                routeId = routeId,
+                routeName = routeName,
+                waypoints = stops,
+                speedKmh = speedKmh,
+                loopMode = loopMode,
+                stops = stops
+            )
+            return
+        }
+
+        startRouteJob = viewModelScope.launch {
+            localState.update { it.copy(isRoutingPath = true, routeIsFallback = false) }
+            val closeLoop = loopMode == LoopMode.LOOP
+            val result = routingRepo.fetchRoadRoute(stops, profile, closeLoop = closeLoop)
+            if (localState.value.draftWaypoints == stops && localState.value.draftRouteProfile == profile) {
+                localState.update {
+                    it.copy(
+                        draftRoadPoints = result.points,
+                        isRoutingPath = false,
+                        routeIsFallback = !result.isRoadSnapped
+                    )
+                }
+            } else {
+                localState.update { it.copy(isRoutingPath = false) }
+            }
+            if (!result.isRoadSnapped) {
+                _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_route_direct_fallback)))
+            }
+            pendingHistory = PendingHistoryRecord(routeName, first.latitude, first.longitude, SimulationMode.ROUTE)
+            MockSessionController.startRoute(
+                context = context,
+                routeId = routeId,
+                routeName = routeName,
+                waypoints = result.points,
+                speedKmh = speedKmh,
+                loopMode = loopMode,
+                stops = stops
+            )
+        }
     }
 
     // Settings

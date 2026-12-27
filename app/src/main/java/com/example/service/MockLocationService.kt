@@ -136,6 +136,10 @@ class MockLocationService : Service() {
                     it.latitude.isFinite() && it.longitude.isFinite() &&
                         it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
                 }
+                val stops = MockSessionController.pendingRouteStops.filter {
+                    it.latitude.isFinite() && it.longitude.isFinite() &&
+                        it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
+                }.ifEmpty { points }
                 altitudeOverrideMeters = null
 
                 isStopping.set(false)
@@ -161,14 +165,14 @@ class MockLocationService : Service() {
                                 if (pausedNow) R.string.notif_title_paused else R.string.notif_title_active,
                                 getString(R.string.mode_route)
                             ),
-                            content = "$routeName • ${points.size} stops",
+                            content = "$routeName • ${stops.size} stops",
                             paused = pausedNow
                         )
                     )
                 ) {
                     return START_NOT_STICKY
                 }
-                beginRouteSimulation(routeId, routeName, points, speedKmh, loopMode, preserve)
+                beginRouteSimulation(routeId, routeName, points, stops, speedKmh, loopMode, preserve)
             }
 
             ACTION_PAUSE_RESUME -> {
@@ -382,6 +386,7 @@ class MockLocationService : Service() {
         routeId: Long?,
         routeName: String,
         points: List<LatLngPoint>,
+        stops: List<LatLngPoint>,
         speedKmh: Float,
         initialLoopMode: LoopMode,
         preserveSession: Boolean
@@ -407,6 +412,7 @@ class MockLocationService : Service() {
                     activeRouteId = routeId,
                     activeRouteName = routeName,
                     routeWaypoints = points,
+                    routeStops = stops,
                     routeIndex = 0,
                     routeProgress = 0f,
                     routeDistanceCoveredMeters = 0.0,

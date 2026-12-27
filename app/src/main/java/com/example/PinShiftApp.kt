@@ -4,6 +4,7 @@ import android.app.Application
 import com.example.data.local.PinShiftDatabase
 import com.example.data.local.PreferencesStore
 import com.example.data.remote.GeocodingRepository
+import com.example.data.remote.OsrmRoutingRepository
 import com.example.data.repository.LocationRepository
 import com.example.util.PinShiftIdentity
 import org.osmdroid.config.Configuration
@@ -23,6 +24,9 @@ class PinShiftApp : Application() {
     lateinit var geocodingRepository: GeocodingRepository
         private set
 
+    lateinit var routingRepository: OsrmRoutingRepository
+        private set
+
     override fun onCreate() {
         super.onCreate()
         configureOsmdroid()
@@ -31,6 +35,7 @@ class PinShiftApp : Application() {
         locationRepository = LocationRepository(database.pinShiftDao())
         preferencesStore = PreferencesStore(this)
         geocodingRepository = GeocodingRepository()
+        routingRepository = OsrmRoutingRepository()
     }
 
     private fun configureOsmdroid() {

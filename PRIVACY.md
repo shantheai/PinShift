@@ -23,6 +23,7 @@ PinShift communicates with OpenStreetMap services using a unified `User-Agent` h
 - **OpenStreetMap Nominatim (`nominatim.openstreetmap.org`)**:
   - **Place Search**: Sends the text query you type into the search bar.
   - **Automatic Reverse-Geocoding**: Enabled by default to resolve human-readable place names for the selected coordinates (rate-limited to ≥ 1.1 seconds between calls with local caching). You can disable automatic reverse-geocoding at any time in **Settings → Privacy & Geocoding**.
+- **OpenStreetMap FOSSGIS Routing (`routing.openstreetmap.de`)** and **OSRM Demo Fallback (`router.project-osrm.org`, driving only)**: When creating or launching a Route with **Drive**, **Cycle**, or **Walk** selected, your placed route stops are sent to compute a road-following path (rate-limited and cached locally). Select **Direct** in Route mode to use straight lines without routing requests.
 
 ## 4. System-Wide Mock Location Injection
 

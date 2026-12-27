@@ -101,6 +101,36 @@ object GeoMath {
         )
     }
 
+    fun findNearestPointIndex(path: List<LatLngPoint>, target: LatLngPoint): Int {
+        if (path.isEmpty()) return 0
+        var bestIdx = 0
+        var bestDist = Double.POSITIVE_INFINITY
+        for (i in path.indices) {
+            val d = haversineMeters(
+                path[i].latitude,
+                path[i].longitude,
+                target.latitude,
+                target.longitude
+            )
+            if (d < bestDist) {
+                bestDist = d
+                bestIdx = i
+            }
+        }
+        return bestIdx
+    }
+
+    fun downsamplePath(points: List<LatLngPoint>, maxPoints: Int): List<LatLngPoint> {
+        if (maxPoints < 2 || points.size <= maxPoints) return points
+        val result = ArrayList<LatLngPoint>(maxPoints)
+        val lastIdx = points.lastIndex
+        for (i in 0 until maxPoints) {
+            val srcIdx = ((i.toLong() * lastIdx) / (maxPoints - 1)).toInt().coerceIn(0, lastIdx)
+            result.add(points[srcIdx])
+        }
+        return result
+    }
+
     private const val WEB_MERCATOR_MAX_LAT = 85.0511
     private const val WGS84_A = 6378137.0
     private const val WGS84_F = 1.0 / 298.257223563

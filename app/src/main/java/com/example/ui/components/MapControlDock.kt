@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -71,11 +72,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.model.LoopMode
+import com.example.data.model.RouteProfile
 import com.example.data.model.SessionStatus
 import com.example.data.model.SimulationMode
 import com.example.service.MockSessionController
 import com.example.ui.MainUiState
 import com.example.ui.theme.AlertCoral
+import com.example.ui.theme.CautionAmber
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HairlineBorderBright
 import com.example.ui.theme.MonoTelemetryMedium
@@ -105,6 +108,7 @@ fun MapControlDock(
     onJoystickSpeedChanged: (Float) -> Unit,
     onRouteSpeedChanged: (Float) -> Unit,
     onLoopModeChanged: (LoopMode) -> Unit,
+    onRouteProfileChanged: (RouteProfile) -> Unit,
     onUndoWaypoint: () -> Unit,
     onClearWaypoints: () -> Unit,
     onSaveRouteClick: () -> Unit,
@@ -308,12 +312,16 @@ fun MapControlDock(
                             distanceMeters = state.draftRouteDistanceMeters,
                             speedKmh = state.draftRouteSpeedKmh,
                             loopMode = state.draftLoopMode,
+                            routeProfile = state.draftRouteProfile,
+                            isRoutingPath = state.isRoutingPath,
+                            routeIsFallback = state.routeIsFallback,
                             isLiveRoute = isLive && liveSession.mode == SimulationMode.ROUTE,
                             progress = liveSession.routeProgress,
                             coveredMeters = liveSession.routeDistanceCoveredMeters,
                             totalMeters = liveSession.routeTotalDistanceMeters,
                             onSpeedChanged = onRouteSpeedChanged,
                             onLoopModeChanged = onLoopModeChanged,
+                            onRouteProfileChanged = onRouteProfileChanged,
                             onUndo = onUndoWaypoint,
                             onClear = onClearWaypoints,
                             onSave = onSaveRouteClick
@@ -617,12 +625,16 @@ private fun RouteDockContent(
     distanceMeters: Double,
     speedKmh: Float,
     loopMode: LoopMode,
+    routeProfile: RouteProfile,
+    isRoutingPath: Boolean,
+    routeIsFallback: Boolean,
     isLiveRoute: Boolean,
     progress: Float,
     coveredMeters: Double,
     totalMeters: Double,
     onSpeedChanged: (Float) -> Unit,
     onLoopModeChanged: (LoopMode) -> Unit,
+    onRouteProfileChanged: (RouteProfile) -> Unit,
     onUndo: () -> Unit,
     onClear: () -> Unit,
     onSave: () -> Unit
@@ -650,11 +662,46 @@ private fun RouteDockContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = stringResource(R.string.dock_route_speed, speedKmh.toInt()),
-                    style = MonoTelemetrySmall,
-                    color = TextSecondary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.dock_route_speed, speedKmh.toInt()),
+                        style = MonoTelemetrySmall,
+                        color = TextSecondary
+                    )
+                    if (isRoutingPath) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            strokeWidth = 1.8.dp,
+                            color = SignalCyan
+                        )
+                        Text(
+                            text = stringResource(R.string.dock_route_snapping),
+                            style = MonoTelemetrySmall,
+                            color = SignalCyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else if (routeIsFallback && waypointCount >= 2 && !isLiveRoute) {
+                        Text(
+                            text = stringResource(R.string.dock_route_fallback),
+                            style = MonoTelemetrySmall,
+                            color = CautionAmber,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else if (waypointCount >= 2 && routeProfile != RouteProfile.STRAIGHT && !isLiveRoute) {
+                        Text(
+                            text = stringResource(R.string.dock_route_roads_ready, routeProfile.label),
+                            style = MonoTelemetrySmall,
+                            color = RadarEmerald,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
             Row {
                 IconButton(
@@ -714,6 +761,25 @@ private fun RouteDockContent(
                 )
             }
         } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                RouteProfile.entries.forEach { profile ->
+                    FilterChip(
+                        selected = routeProfile == profile,
+                        onClick = { onRouteProfileChanged(profile) },
+                        label = { Text(profile.label, style = MaterialTheme.typography.labelMedium) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = RadarEmerald.copy(alpha = 0.18f),
+                            selectedLabelColor = RadarEmerald
+                        ),
+                        modifier = Modifier.testTag("route_profile_${profile.name.lowercase()}")
+                    )
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

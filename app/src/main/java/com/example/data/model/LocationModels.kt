@@ -14,6 +14,13 @@ enum class LoopMode(val label: String) {
     PING_PONG("Ping-Pong")
 }
 
+enum class RouteProfile(val label: String, val osrmProfilePath: String) {
+    DRIVING("Drive", "routed-car"),
+    CYCLING("Cycle", "routed-bike"),
+    WALKING("Walk", "routed-foot"),
+    STRAIGHT("Direct", "")
+}
+
 enum class MapTileStyle(val label: String, val attribution: String) {
     STANDARD("Original OSM", "© OpenStreetMap contributors"),
     STREET("Detailed Street", "Esri, HERE, Garmin, © OpenStreetMap"),
@@ -106,6 +113,7 @@ data class LiveSessionState(
     val activeRouteId: Long? = null,
     val activeRouteName: String = "",
     val routeWaypoints: List<LatLngPoint> = emptyList(),
+    val routeStops: List<LatLngPoint> = emptyList(),
     val routeIndex: Int = 0,
     val routeProgress: Float = 0f,
     val routeDistanceCoveredMeters: Double = 0.0,
