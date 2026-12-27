@@ -74,7 +74,7 @@ class RouteWalker(private val points: List<LatLngPoint>) {
             finishedOneWay = false
         }
 
-        var remaining = distanceMeters.coerceAtLeast(0.0)
+        var remaining = (distanceMeters.takeIf { it.isFinite() } ?: 0.0).coerceAtLeast(0.0)
         var guardIterations = 0
         val maxIterations = points.size * 4 + 16
 

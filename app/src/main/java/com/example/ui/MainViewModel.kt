@@ -555,9 +555,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun onLocationPermissionResult(context: Context, granted: Boolean) {
         refreshSetupStatus()
         if (granted) {
-            if (pendingLocateAfterPermission || localState.value.deviceLocation == null) {
+            val explicitLocate = pendingLocateAfterPermission
+            if (explicitLocate || localState.value.deviceLocation == null) {
                 pendingLocateAfterPermission = false
-                locateCurrentPosition(context, showErrors = true)
+                locateCurrentPosition(context, showErrors = explicitLocate)
             }
         } else if (pendingLocateAfterPermission) {
             pendingLocateAfterPermission = false
@@ -626,7 +627,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveOrUpdateLocation(name: String, category: LocationCategory, altitudeMeters: Double) {
         val state = localState.value
         val editing = state.editingLocation
-        val safeAlt = altitudeMeters.coerceIn(0.0, SimulationLimits.MAX_ALTITUDE_METERS.toDouble())
+        val safeAlt = (altitudeMeters.takeIf { it.isFinite() } ?: 15.0)
+            .coerceIn(0.0, SimulationLimits.MAX_ALTITUDE_METERS.toDouble())
 
         viewModelScope.launch {
             if (editing != null) {
@@ -862,14 +864,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun scheduleReverseGeocode(lat: Double, lng: Double) {
         reverseGeocodeJob?.cancel()
-        if (!uiState.value.settings.enableReverseGeocoding) {
-            localState.update {
-                it.copy(isReverseGeocoding = false, selectedLabel = GeoMath.formatCoord(lat, lng, 5))
-            }
-            return
-        }
         reverseGeocodeJob = viewModelScope.launch {
+            if (!preferencesStore.settingsFlow.first().enableReverseGeocoding) {
+                localState.update {
+                    it.copy(isReverseGeocoding = false, selectedLabel = GeoMath.formatCoord(lat, lng, 5))
+                }
+                return@launch
+            }
             delay(900L)
+            if (!preferencesStore.settingsFlow.first().enableReverseGeocoding) {
+                localState.update {
+                    it.copy(isReverseGeocoding = false, selectedLabel = GeoMath.formatCoord(lat, lng, 5))
+                }
+                return@launch
+            }
             localState.update { it.copy(isReverseGeocoding = true) }
             val resolved = geocodingRepo.reverseGeocode(lat, lng)
             localState.update {

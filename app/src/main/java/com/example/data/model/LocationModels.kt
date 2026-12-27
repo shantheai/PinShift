@@ -136,4 +136,5 @@ data class SetupReadiness(
 }
 
 fun clampSpeedKmh(value: Float): Float =
-    value.coerceIn(SimulationLimits.MIN_SPEED_KMH, SimulationLimits.MAX_SPEED_KMH)
+    (value.takeIf { it.isFinite() } ?: SimulationLimits.MIN_SPEED_KMH)
+        .coerceIn(SimulationLimits.MIN_SPEED_KMH, SimulationLimits.MAX_SPEED_KMH)

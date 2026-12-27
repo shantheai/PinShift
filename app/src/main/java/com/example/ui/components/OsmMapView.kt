@@ -376,9 +376,10 @@ fun OsmMapView(
 
     // Reposition existing beacon & accuracy circle smoothly on each tick (zero bitmap churn!)
     LaunchedEffect(isLive, liveSession.currentLat, liveSession.currentLng, liveSession.accuracyMeters) {
-        if (isLive) {
+        if (isLive && liveSession.currentLat.isFinite() && liveSession.currentLng.isFinite()) {
             val center = GeoPoint(liveSession.currentLat, liveSession.currentLng)
-            val radius = liveSession.accuracyMeters.toDouble().coerceAtLeast(8.0)
+            val safeAcc = liveSession.accuracyMeters.takeIf { it.isFinite() } ?: 8f
+            val radius = safeAcc.toDouble().coerceAtLeast(8.0)
             accuracyCircle.points = Polygon.pointsAsCircle(center, radius)
             activeMarker.position = center
 

@@ -101,7 +101,7 @@ fun SaveLocationDialog(
                     },
                     label = { Text(stringResource(R.string.label_altitude_meters)) },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("save_location_altitude_input"),

@@ -227,4 +227,38 @@ class GeoMathTest {
         assertNotNull(kashmir)
         assertTrue("Expected northern latitude for 43S, got ${kashmir!!.latitude}", kashmir.latitude > 30.0)
     }
+
+    @Test
+    fun parseCoordinates_encodedUrlsAndExtraFormats() {
+        val encoded = GeoMath.parseCoordinates("https://maps.google.com/?q=loc:28.612912%2C77.229510")
+        assertNotNull(encoded)
+        assertEquals(28.612912, encoded!!.latitude, 1e-6)
+        assertEquals(77.229510, encoded.longitude, 1e-6)
+
+        val apiQuery = GeoMath.parseCoordinates("https://www.google.com/maps/search/?api=1&query=28.612912%2C%2077.229510")
+        assertNotNull(apiQuery)
+        assertEquals(28.612912, apiQuery!!.latitude, 1e-6)
+        assertEquals(77.229510, apiQuery.longitude, 1e-6)
+
+        val slashMgrs = GeoMath.parseCoordinates("43R GM 17987/67131")
+        assertNotNull(slashMgrs)
+        assertEquals(28.6129, slashMgrs!!.latitude, 0.0002)
+        assertEquals(77.2295, slashMgrs.longitude, 0.0002)
+
+        val colonUtm = GeoMath.parseCoordinates("43R E:717987 N:3167131")
+        assertNotNull(colonUtm)
+        assertEquals(28.6129, colonUtm!!.latitude, 0.0002)
+        assertEquals(77.2295, colonUtm.longitude, 0.0002)
+
+        // Word-boundary safety: must not falsely parse street-like text
+        assertNull(GeoMath.parseCoordinates("12North 34East Street"))
+    }
+
+    @Test
+    fun formatEta_handlesNonFiniteValues() {
+        assertEquals("--", GeoMath.formatEta(Double.NaN, 10f))
+        assertEquals("--", GeoMath.formatEta(100.0, Float.NaN))
+        assertEquals("--", GeoMath.formatEta(Double.POSITIVE_INFINITY, 10f))
+        assertEquals("--", GeoMath.formatEta(100.0, Float.POSITIVE_INFINITY))
+    }
 }

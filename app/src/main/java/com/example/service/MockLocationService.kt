@@ -14,6 +14,7 @@ import com.example.data.model.LoopMode
 import com.example.data.model.SessionStatus
 import com.example.data.model.SimulationMode
 import com.example.data.model.SimulationSettings
+import com.example.data.model.clampSpeedKmh
 import com.example.util.GeoMath
 import com.example.util.SimulationLimits
 import kotlinx.coroutines.CoroutineScope
@@ -205,11 +206,11 @@ class MockLocationService : Service() {
             if (isStopping.get()) return@launch
             currentSettings = (application as PinShiftApp).preferencesStore.settingsFlow.first()
             val initResult = injector.initialize()
+            if (isStopping.get() || !isActive) return@launch
             if (initResult is InjectionResult.Error) {
                 failSession(initResult.message)
                 return@launch
             }
-            if (isStopping.get()) return@launch
             block()
         }
     }
@@ -262,6 +263,7 @@ class MockLocationService : Service() {
                     speedMetersPerSec = 0f
                 )
                 if (!handlePushResult(res, watchdog)) return@launchSimulation
+                if (isStopping.get() || !isActive) return@launchSimulation
 
                 val elapsed = (SystemClock.elapsedRealtime() - sessionStartElapsedMs) / 1000L
                 MockSessionController.updateState {
@@ -287,8 +289,7 @@ class MockLocationService : Service() {
         speedKmh: Float,
         preserveSession: Boolean
     ) {
-        MockSessionController.configuredSpeedKmh = speedKmh
-            .coerceIn(SimulationLimits.MIN_SPEED_KMH, SimulationLimits.MAX_SPEED_KMH)
+        MockSessionController.configuredSpeedKmh = clampSpeedKmh(speedKmh)
 
         launchSimulation(preserveSession) {
             var lat = startLat
@@ -356,6 +357,7 @@ class MockLocationService : Service() {
                     speedMetersPerSec = (activeSpeedKmh / 3.6f)
                 )
                 if (!handlePushResult(res, watchdog)) return@launchSimulation
+                if (isStopping.get() || !isActive) return@launchSimulation
 
                 val elapsed = (SystemClock.elapsedRealtime() - sessionStartElapsedMs) / 1000L
                 MockSessionController.updateState {
@@ -384,8 +386,7 @@ class MockLocationService : Service() {
         initialLoopMode: LoopMode,
         preserveSession: Boolean
     ) {
-        MockSessionController.configuredSpeedKmh = speedKmh
-            .coerceIn(SimulationLimits.MIN_SPEED_KMH, SimulationLimits.MAX_SPEED_KMH)
+        MockSessionController.configuredSpeedKmh = clampSpeedKmh(speedKmh)
         MockSessionController.activeLoopMode = initialLoopMode
         MockSessionController.pendingJumpWaypointIndex = null
 
@@ -393,7 +394,8 @@ class MockLocationService : Service() {
 
         launchSimulation(preserveSession) {
             var lastTickMs = SystemClock.elapsedRealtime()
-            val initialStatus = if (isPaused.get()) SessionStatus.PAUSED else SessionStatus.ACTIVE
+            val pausedAtStart = isPaused.get()
+            val initialStatus = if (pausedAtStart) SessionStatus.PAUSED else SessionStatus.ACTIVE
 
             MockSessionController.updateState {
                 it.copy(
@@ -410,13 +412,13 @@ class MockLocationService : Service() {
                     routeDistanceCoveredMeters = 0.0,
                     routeTotalDistanceMeters = walker.totalDistanceMeters,
                     loopMode = initialLoopMode,
-                    speedKmh = MockSessionController.configuredSpeedKmh,
+                    speedKmh = if (pausedAtStart) 0f else MockSessionController.configuredSpeedKmh,
                     altitudeMeters = currentSettings.altitudeMeters,
                     elapsedSeconds = (SystemClock.elapsedRealtime() - sessionStartElapsedMs) / 1000L,
                     errorMessage = null
                 )
             }
-            notificationController.updateNow(isPaused.get())
+            notificationController.updateNow(pausedAtStart)
 
             val watchdog = ProviderWatchdog()
             while (isActive && !isStopping.get()) {
@@ -463,6 +465,7 @@ class MockLocationService : Service() {
                     speedMetersPerSec = (effectiveSpeedKmh / 3.6f)
                 )
                 if (!handlePushResult(res, watchdog)) return@launchSimulation
+                if (isStopping.get() || !isActive) return@launchSimulation
 
                 val elapsed = (SystemClock.elapsedRealtime() - sessionStartElapsedMs) / 1000L
                 MockSessionController.updateState {
@@ -494,6 +497,7 @@ class MockLocationService : Service() {
         result: InjectionResult,
         watchdog: ProviderWatchdog
     ): Boolean {
+        if (isStopping.get()) return false
         if (result !is InjectionResult.Error) {
             watchdog.reset()
             return true
@@ -506,6 +510,7 @@ class MockLocationService : Service() {
         if (count == 1) {
             // Attempt one automatic provider re-registration if OS/Doze evicted the test provider
             val reinit = injector.initialize()
+            if (isStopping.get()) return false
             if (reinit is InjectionResult.Error && reinit.isSecurityError) {
                 failSession(reinit.message)
                 return false
@@ -522,11 +527,14 @@ class MockLocationService : Service() {
         tickerJob?.cancel()
         injector.shutdown()
         isPaused.set(false)
+        MockSessionController.resetJoystickVector()
         MockSessionController.updateState {
             it.copy(
                 status = SessionStatus.ERROR,
                 errorMessage = message,
-                speedKmh = 0f
+                speedKmh = 0f,
+                joystickIntensity = 0f,
+                cruiseLocked = false
             )
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -541,6 +549,7 @@ class MockLocationService : Service() {
         isPaused.set(false)
         sessionStartElapsedMs = 0L
         altitudeOverrideMeters = null
+        MockSessionController.resetJoystickVector()
         MockSessionController.updateState {
             it.copy(
                 status = SessionStatus.IDLE,
@@ -594,16 +603,20 @@ class MockLocationService : Service() {
         injector.shutdown()
         notificationController.cancel()
         serviceScope.cancel()
-        MockSessionController.updateState {
-            if (it.status == SessionStatus.ACTIVE || it.status == SessionStatus.PAUSED) {
-                it.copy(
-                    status = SessionStatus.IDLE,
-                    speedKmh = 0f,
-                    joystickIntensity = 0f,
-                    cruiseLocked = false
-                )
-            } else {
-                it
+        val currentStatus = MockSessionController.sessionState.value.status
+        if (currentStatus == SessionStatus.ACTIVE || currentStatus == SessionStatus.PAUSED) {
+            MockSessionController.resetJoystickVector()
+            MockSessionController.updateState {
+                if (it.status == SessionStatus.ACTIVE || it.status == SessionStatus.PAUSED) {
+                    it.copy(
+                        status = SessionStatus.IDLE,
+                        speedKmh = 0f,
+                        joystickIntensity = 0f,
+                        cruiseLocked = false
+                    )
+                } else {
+                    it
+                }
             }
         }
         super.onDestroy()

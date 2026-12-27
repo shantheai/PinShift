@@ -45,9 +45,11 @@ object MockSessionController {
     }
 
     fun updateJoystickVector(headingDeg: Float, intensity: Float) {
+        val safeHeading = headingDeg.takeIf { it.isFinite() } ?: 0f
+        val safeIntensity = intensity.takeIf { it.isFinite() } ?: 0f
         val next = JoystickVector(
-            headingDeg = ((headingDeg % 360f) + 360f) % 360f,
-            intensity = intensity.coerceIn(0f, 1f)
+            headingDeg = ((safeHeading % 360f) + 360f) % 360f,
+            intensity = safeIntensity.coerceIn(0f, 1f)
         )
         _joystickVector.set(next)
         _sessionState.update {

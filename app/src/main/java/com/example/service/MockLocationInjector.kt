@@ -15,6 +15,7 @@ import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -34,17 +35,23 @@ class MockLocationInjector(context: Context) {
     private val providerLock = Any()
     private val lifecycleMutex = Mutex()
     private val registeredProviders = mutableSetOf<String>()
+    private val sessionEpoch = AtomicLong(0L)
 
     @Volatile
     private var fusedMockActive = false
 
     @SuppressLint("MissingPermission")
     suspend fun initialize(): InjectionResult = lifecycleMutex.withLock {
+        val epoch = sessionEpoch.get()
         var anyLocationManagerSuccess = false
         var lastSecurityError: String? = null
         synchronized(providerLock) { registeredProviders.clear() }
 
         for (provider in providers) {
+            if (sessionEpoch.get() != epoch) {
+                rollbackUnlocked()
+                return@withLock InjectionResult.Error("Mock session was stopped.")
+            }
             try {
                 try {
                     locationManager.removeTestProvider(provider)
@@ -67,6 +74,11 @@ class MockLocationInjector(context: Context) {
                     addLegacyTestProvider(provider)
                 }
                 locationManager.setTestProviderEnabled(provider, true)
+                if (sessionEpoch.get() != epoch) {
+                    removeProviderQuietly(provider)
+                    rollbackUnlocked()
+                    return@withLock InjectionResult.Error("Mock session was stopped.")
+                }
                 synchronized(providerLock) {
                     registeredProviders.add(provider)
                 }
@@ -81,6 +93,15 @@ class MockLocationInjector(context: Context) {
 
         try {
             fusedClient.setMockMode(true).awaitTask()
+            if (sessionEpoch.get() != epoch) {
+                // shutdown() ran while GMS Task was in flight; immediately undo mock mode
+                try {
+                    fusedClient.setMockMode(false)
+                } catch (_: Exception) {
+                }
+                rollbackUnlocked()
+                return@withLock InjectionResult.Error("Mock session was stopped.")
+            }
             fusedMockActive = true
         } catch (se: SecurityException) {
             Log.w(TAG, "FusedLocationProvider mock mode rejected", se)
@@ -89,6 +110,11 @@ class MockLocationInjector(context: Context) {
             }
         } catch (e: Exception) {
             Log.w(TAG, "FusedLocationProvider unavailable or failed to enter mock mode", e)
+        }
+
+        if (sessionEpoch.get() != epoch) {
+            rollbackUnlocked()
+            return@withLock InjectionResult.Error("Mock session was stopped.")
         }
 
         if (anyLocationManagerSuccess || fusedMockActive) {
@@ -111,6 +137,7 @@ class MockLocationInjector(context: Context) {
         bearingDeg: Float,
         speedMetersPerSec: Float
     ): InjectionResult = lifecycleMutex.withLock {
+        val epoch = sessionEpoch.get()
         if (!latitude.isFinite() || !longitude.isFinite()) {
             return@withLock InjectionResult.Error("Invalid coordinates received (non-finite value).")
         }
@@ -122,6 +149,9 @@ class MockLocationInjector(context: Context) {
 
         val snapshot = synchronized(providerLock) { registeredProviders.toList() }
         for (provider in snapshot) {
+            if (sessionEpoch.get() != epoch) {
+                return@withLock InjectionResult.Error("Mock session was stopped.")
+            }
             try {
                 val loc = buildLocation(
                     provider = provider,
@@ -144,7 +174,7 @@ class MockLocationInjector(context: Context) {
             }
         }
 
-        if (fusedMockActive) {
+        if (fusedMockActive && sessionEpoch.get() == epoch) {
             try {
                 val fusedLoc = buildLocation(
                     provider = LocationManager.GPS_PROVIDER,
@@ -167,6 +197,10 @@ class MockLocationInjector(context: Context) {
             }
         }
 
+        if (sessionEpoch.get() != epoch) {
+            return@withLock InjectionResult.Error("Mock session was stopped.")
+        }
+
         when {
             pushedAny -> InjectionResult.Success
             securityError != null -> InjectionResult.Error(securityError, isSecurityError = true)
@@ -176,20 +210,19 @@ class MockLocationInjector(context: Context) {
 
     @SuppressLint("MissingPermission")
     fun shutdown() {
+        sessionEpoch.incrementAndGet()
+        rollbackUnlocked()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun rollbackUnlocked() {
         val toRemove = synchronized(providerLock) {
             val copy = registeredProviders.toList()
             registeredProviders.clear()
             copy
         }
         for (provider in toRemove) {
-            try {
-                locationManager.setTestProviderEnabled(provider, false)
-            } catch (_: Exception) {
-            }
-            try {
-                locationManager.removeTestProvider(provider)
-            } catch (_: Exception) {
-            }
+            removeProviderQuietly(provider)
         }
 
         if (fusedMockActive) {
@@ -198,6 +231,18 @@ class MockLocationInjector(context: Context) {
                 fusedClient.setMockMode(false)
             } catch (_: Exception) {
             }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun removeProviderQuietly(provider: String) {
+        try {
+            locationManager.setTestProviderEnabled(provider, false)
+        } catch (_: Exception) {
+        }
+        try {
+            locationManager.removeTestProvider(provider)
+        } catch (_: Exception) {
         }
     }
 

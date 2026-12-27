@@ -71,7 +71,7 @@ object CurrentLocationProvider {
                     null
                 }
             }
-            if (fresh != null) {
+            if (fresh != null && isValidLocation(fresh)) {
                 return CurrentLocationResult.Success(LatLngPoint(fresh.latitude, fresh.longitude))
             }
 
@@ -85,7 +85,7 @@ object CurrentLocationProvider {
                     null
                 }
             }
-            if (lastFused != null) {
+            if (lastFused != null && isValidLocation(lastFused)) {
                 return CurrentLocationResult.Success(LatLngPoint(lastFused.latitude, lastFused.longitude))
             }
         }
@@ -99,7 +99,7 @@ object CurrentLocationProvider {
                 LocationManager.PASSIVE_PROVIDER
             ).mapNotNull { provider ->
                 runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
-            }
+            }.filter(::isValidLocation)
             val best: Location? = candidates.maxByOrNull { it.time }
             if (best != null) {
                 return CurrentLocationResult.Success(LatLngPoint(best.latitude, best.longitude))
@@ -108,6 +108,10 @@ object CurrentLocationProvider {
 
         return CurrentLocationResult.Unavailable
     }
+
+    private fun isValidLocation(loc: Location): Boolean =
+        loc.latitude.isFinite() && loc.longitude.isFinite() &&
+            loc.latitude in -90.0..90.0 && loc.longitude in -180.0..180.0
 
     private suspend fun <T> Task<T>.awaitNullable(onCancel: (() -> Unit)? = null): T? =
         suspendCancellableCoroutine { cont ->

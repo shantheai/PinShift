@@ -126,4 +126,14 @@ class RouteWalkerTest {
         assertTrue(eastDone.finished)
         assertEquals(90f, eastDone.bearingDeg, 1.0f)
     }
+
+    @Test
+    fun step_handlesNaNDistanceWithoutPoisoningState() {
+        val walker = RouteWalker(threePointRoute)
+        val result = walker.step(distanceMeters = Double.NaN, loopMode = LoopMode.LOOP)
+        assertTrue(result.position.latitude.isFinite())
+        assertTrue(result.position.longitude.isFinite())
+        assertEquals(0.0, result.distanceCoveredMeters, 1e-6)
+        assertEquals(0, walker.currentIndex)
+    }
 }

@@ -114,19 +114,19 @@ object GeoMath {
     private val URL_3D_4D_REGEX = Regex("""!3d($NUM)!4d($NUM)""")
     private val URL_OSM_MLAT_REGEX = Regex("""mlat=($NUM).*?mlon=($NUM)""", RegexOption.IGNORE_CASE)
     private val URL_AT_REGEX = Regex("""@($NUM),($NUM)""")
-    private val URL_PARAM_REGEX = Regex("""(?:[?&#](?:q|ll|center|loc)=|geo:)($NUM)\s*,\s*($NUM)""", RegexOption.IGNORE_CASE)
+    private val URL_PARAM_REGEX = Regex("""(?:[?&#](?:q|query|ll|center|loc|destination|daddr)=|geo:)(?:loc:)?($NUM)\s*[,+]\s*($NUM)""", RegexOption.IGNORE_CASE)
     private val URL_HASH_MAP_REGEX = Regex("""#map=\d+(?:\.\d+)?/($NUM)/($NUM)""", RegexOption.IGNORE_CASE)
     private val LABELED_DEC_REGEX = Regex("""(?:lat(?:itude)?\s*[:=]\s*)?($NUM)\s*°?\s*[,;\s/]+\s*(?:lon(?:g(?:itude)?)?|lng)\s*[:=]\s*($NUM)\s*°?""", RegexOption.IGNORE_CASE)
-    private val DMS_SUFFIX_REGEX = Regex("""(\d{1,2})\s*[°d]\s*(\d{1,2})\s*['m]\s*(\d{1,2}(?:\.\d+)?)\s*["s]?\s*([NS])\s*[,;\s/]*\s*(\d{1,3})\s*[°d]\s*(\d{1,2})\s*['m]\s*(\d{1,2}(?:\.\d+)?)\s*["s]?\s*([EW])""", RegexOption.IGNORE_CASE)
-    private val DMS_PREFIX_REGEX = Regex("""([NS])\s*(\d{1,2})\s*[°d]\s*(\d{1,2})\s*['m]\s*(\d{1,2}(?:\.\d+)?)\s*["s]?\s*[,;\s/]*\s*([EW])\s*(\d{1,3})\s*[°d]\s*(\d{1,2})\s*['m]\s*(\d{1,2}(?:\.\d+)?)\s*["s]?""", RegexOption.IGNORE_CASE)
-    private val DDM_SUFFIX_REGEX = Regex("""(\d{1,2})\s*[°d]\s*(\d{1,2}(?:\.\d+)?)\s*['m]?\s*([NS])\s*[,;\s/]*\s*(\d{1,3})\s*[°d]\s*(\d{1,2}(?:\.\d+)?)\s*['m]?\s*([EW])""", RegexOption.IGNORE_CASE)
-    private val DDM_PREFIX_REGEX = Regex("""([NS])\s*(\d{1,2})\s*[°d\s]\s*(\d{1,2}(?:\.\d+)?)\s*['m]?\s*[,;\s/]*\s*([EW])\s*(\d{1,3})\s*[°d\s]\s*(\d{1,2}(?:\.\d+)?)\s*['m]?""", RegexOption.IGNORE_CASE)
-    private val DEC_SUFFIX_REGEX = Regex("""(\d{1,2}(?:\.\d+)?)\s*°?\s*([NS])\s*[,;\s/]*\s*(\d{1,3}(?:\.\d+)?)\s*°?\s*([EW])""", RegexOption.IGNORE_CASE)
-    private val DEC_PREFIX_REGEX = Regex("""([NS])\s*(\d{1,2}(?:\.\d+)?)\s*°?\s*[,;\s/]*\s*([EW])\s*(\d{1,3}(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
+    private val DMS_SUFFIX_REGEX = Regex("""(\d{1,2})\s*[°d]\s*(\d{1,2})\s*['m]\s*(\d{1,2}(?:\.\d+)?)\s*["s]?\s*([NS])(?![A-Za-z])\s*[,;\s/]*\s*(\d{1,3})\s*[°d]\s*(\d{1,2})\s*['m]\s*(\d{1,2}(?:\.\d+)?)\s*["s]?\s*([EW])(?![A-Za-z])""", RegexOption.IGNORE_CASE)
+    private val DMS_PREFIX_REGEX = Regex("""(?<![A-Za-z])([NS])\s*(\d{1,2})\s*[°d]\s*(\d{1,2})\s*['m]\s*(\d{1,2}(?:\.\d+)?)\s*["s]?\s*[,;\s/]*\s*([EW])\s*(\d{1,3})\s*[°d]\s*(\d{1,2})\s*['m]\s*(\d{1,2}(?:\.\d+)?)\s*["s]?(?![A-Za-z])""", RegexOption.IGNORE_CASE)
+    private val DDM_SUFFIX_REGEX = Regex("""(\d{1,2})\s*[°d]\s*(\d{1,2}(?:\.\d+)?)\s*['m]?\s*([NS])(?![A-Za-z])\s*[,;\s/]*\s*(\d{1,3})\s*[°d]\s*(\d{1,2}(?:\.\d+)?)\s*['m]?\s*([EW])(?![A-Za-z])""", RegexOption.IGNORE_CASE)
+    private val DDM_PREFIX_REGEX = Regex("""(?<![A-Za-z])([NS])\s*(\d{1,2})\s*[°d\s]\s*(\d{1,2}(?:\.\d+)?)\s*['m]?\s*[,;\s/]*\s*([EW])\s*(\d{1,3})\s*[°d\s]\s*(\d{1,2}(?:\.\d+)?)\s*['m]?(?![A-Za-z])""", RegexOption.IGNORE_CASE)
+    private val DEC_SUFFIX_REGEX = Regex("""(?<![A-Za-z\d])(\d{1,2}(?:\.\d+)?)\s*°?\s*([NS])(?![A-Za-z])\s*[,;\s/]+\s*(\d{1,3}(?:\.\d+)?)\s*°?\s*([EW])(?![A-Za-z])""", RegexOption.IGNORE_CASE)
+    private val DEC_PREFIX_REGEX = Regex("""(?<![A-Za-z\d])([NS])\s*(\d{1,2}(?:\.\d+)?)\s*°?\s*[,;\s/]+\s*([EW])\s*(\d{1,3}(?:\.\d+)?)(?![A-Za-z])""", RegexOption.IGNORE_CASE)
     private val PLAIN_DEC_REGEX = Regex("""^\s*\(?\s*([+-]?\d{1,2}(?:\.\d+)?)\s*°?\s*[,;\s/]+\s*([+-]?\d{1,3}(?:\.\d+)?)\s*°?\s*\)?\s*$""")
     private val EMBEDDED_DEC_REGEX = Regex("""(?<!\d)([+-]?\d{1,2}\.\d{3,})\s*[,;\s]+\s*([+-]?\d{1,3}\.\d{3,})(?!\d)""")
-    private val MGRS_REGEX = Regex("""(?:^|\b)(\d{1,2})\s*([C-HJ-NP-X])\s*([A-HJ-NP-Z]{2})\s*(\d{1,5}\s+\d{1,5}|\d{2,10})(?:\b|$)""", RegexOption.IGNORE_CASE)
-    private val UTM_REGEX = Regex("""(?:^|\b)(\d{1,2})\s*([C-HJ-NP-XNS])\s+(?:E\s*)?(\d{5,7}(?:\.\d+)?)\s*E?\s*[,;\s/]+\s*(?:N\s*)?(\d{5,8}(?:\.\d+)?)\s*N?(?:\b|$)""", RegexOption.IGNORE_CASE)
+    private val MGRS_REGEX = Regex("""(?:^|\b)(\d{1,2})\s*([C-HJ-NP-X])\s*([A-HJ-NP-Z]{2})\s*(\d{1,5}[\s/-]+\d{1,5}|\d{2,10})(?:\b|$)""", RegexOption.IGNORE_CASE)
+    private val UTM_REGEX = Regex("""(?:^|\b)(\d{1,2})\s*([C-HJ-NP-XNS])\s+(?:E\s*[:=]?\s*)?(\d{5,7}(?:\.\d+)?)\s*E?\s*[,;\s/]+\s*(?:N\s*[:=]?\s*)?(\d{5,8}(?:\.\d+)?)\s*N?(?:\b|$)""", RegexOption.IGNORE_CASE)
 
     fun parseCoordinates(input: String): LatLngPoint? {
         val normalized = normalizeCoordInput(input)
@@ -228,8 +228,13 @@ object GeoMath {
             .trim()
 
     private fun parseUrlCoordinates(input: String): LatLngPoint? {
+        val decoded = input
+            .replace("%2C", ",", ignoreCase = true)
+            .replace("%20", " ", ignoreCase = true)
+            .replace("%2B", "+", ignoreCase = true)
+            .replace("%3A", ":", ignoreCase = true)
         for (regex in listOf(URL_3D_4D_REGEX, URL_OSM_MLAT_REGEX, URL_PARAM_REGEX, URL_HASH_MAP_REGEX, URL_AT_REGEX)) {
-            regex.find(input)?.let { m ->
+            regex.find(decoded)?.let { m ->
                 val lat = m.groupValues[1].toDoubleOrNull() ?: return@let
                 val lng = m.groupValues[2].toDoubleOrNull() ?: return@let
                 validLatLng(lat, lng)?.let { return it }
@@ -274,8 +279,8 @@ object GeoMath {
         val rowChar = sq[1]
 
         val rawDigits = match.groupValues[4].trim()
-        val (eStr, nStr) = if (rawDigits.contains(' ')) {
-            val parts = rawDigits.split(Regex("""\s+"""))
+        val (eStr, nStr) = if (rawDigits.any { it.isWhitespace() || it == '/' || it == '-' }) {
+            val parts = rawDigits.split(Regex("""[\s/-]+""")).filter { it.isNotEmpty() }
             if (parts.size != 2 || parts[0].length != parts[1].length) return null
             parts[0] to parts[1]
         } else {
@@ -415,7 +420,11 @@ object GeoMath {
     }
 
     fun formatEta(distanceMeters: Double, speedKmh: Float): String {
-        if (distanceMeters <= 0 || speedKmh <= 0.1f) return "--"
+        if (!distanceMeters.isFinite() || !speedKmh.isFinite() ||
+            distanceMeters <= 0.0 || speedKmh <= 0.1f
+        ) {
+            return "--"
+        }
         val metersPerSec = speedKmh / 3.6
         val seconds = (distanceMeters / metersPerSec).toLong().coerceAtLeast(1L)
         return formatDuration(seconds)

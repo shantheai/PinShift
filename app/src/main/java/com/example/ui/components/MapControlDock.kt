@@ -57,7 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,10 +115,16 @@ fun MapControlDock(
         liveSession.status == SessionStatus.PAUSED
     val isPaused = liveSession.status == SessionStatus.PAUSED
 
-    // Collapse to a compact 64dp live pill when spoofing starts to keep the map clear
-    var isCollapsed by remember { mutableStateOf(false) }
+    // Collapse to a compact 64dp live pill when spoofing transitions active, while preserving user choice across tabs
+    var isCollapsed by rememberSaveable { mutableStateOf(false) }
+    var wasLive by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(isLive) {
-        isCollapsed = isLive
+        if (isLive && !wasLive) {
+            isCollapsed = true
+        } else if (!isLive) {
+            isCollapsed = false
+        }
+        wasLive = isLive
     }
 
     Surface(

@@ -340,43 +340,53 @@ private fun PinShiftRoot(
                     }
                 }
 
-                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    NavHost(
-                        navController = navController,
-                        startDestination = ROUTE_MAP,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        composable(ROUTE_MAP) {
-                            MapScreen(
-                                state = state,
-                                viewModel = viewModel,
-                                onShowMessage = showMessage
-                            )
-                        }
-                        composable(ROUTE_SAVED) {
-                            SavedVaultScreen(
-                                state = state,
-                                viewModel = viewModel,
-                                onShowMessage = showMessage
-                            )
-                        }
-                        composable(ROUTE_ROUTES) {
-                            RoutesScreen(
-                                state = state,
-                                viewModel = viewModel
-                            )
-                        }
-                        composable(ROUTE_SETTINGS) {
-                            SettingsScreen(
-                                state = state,
-                                viewModel = viewModel,
-                                onRequestNotifications = {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = ROUTE_MAP,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            composable(ROUTE_MAP) {
+                                MapScreen(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    onShowMessage = showMessage
+                                )
+                            }
+                            composable(ROUTE_SAVED) {
+                                SavedVaultScreen(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    onShowMessage = showMessage
+                                )
+                            }
+                            composable(ROUTE_ROUTES) {
+                                RoutesScreen(
+                                    state = state,
+                                    viewModel = viewModel
+                                )
+                            }
+                            composable(ROUTE_SETTINGS) {
+                                SettingsScreen(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    onRequestNotifications = {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
                                     }
-                                }
-                            )
+                                )
+                            }
                         }
+                    }
+                    if (useNavRail) {
+                        LiveNavStatusStrip(
+                            visibleOnTab = currentRoute != ROUTE_MAP,
+                            onTapBanner = { navigateTo(ROUTE_MAP) },
+                            onStopClick = { viewModel.stopSimulation(context) },
+                            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
+                        )
                     }
                 }
             }
@@ -460,7 +470,8 @@ private fun MapNavBadgeIcon(
 private fun LiveNavStatusStrip(
     visibleOnTab: Boolean,
     onTapBanner: () -> Unit,
-    onStopClick: () -> Unit
+    onStopClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val live by MockSessionController.sessionState.collectAsStateWithLifecycle()
     val isLive = live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED
@@ -469,7 +480,8 @@ private fun LiveNavStatusStrip(
     AnimatedVisibility(
         visible = visibleOnTab && isLive,
         enter = fadeIn() + expandVertically(),
-        exit = fadeOut() + shrinkVertically()
+        exit = fadeOut() + shrinkVertically(),
+        modifier = modifier
     ) {
         Surface(
             color = if (isPaused) CautionAmberContainer else RadarEmeraldContainer,
