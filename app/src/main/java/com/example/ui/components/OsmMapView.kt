@@ -233,6 +233,7 @@ private fun ensureMapLibreInitialized(context: Context) {
     if (mapLibreInitialized) return
     synchronized(OsmMapHandle::class.java) {
         if (mapLibreInitialized) return
+        MapLibre.getInstance(context.applicationContext)
         val client = OkHttpClient.Builder()
             .addInterceptor(
                 Interceptor { chain ->
@@ -245,7 +246,6 @@ private fun ensureMapLibreInitialized(context: Context) {
             )
             .build()
         HttpRequestUtil.setOkHttpClient(client)
-        MapLibre.getInstance(context.applicationContext)
         mapLibreInitialized = true
     }
 }
