@@ -102,7 +102,7 @@ dependencies {
   // implementation(libs.logging.interceptor)
   implementation(libs.moshi)
   implementation(libs.okhttp)
-  implementation(libs.osmdroid.android)
+  implementation(libs.maplibre.android.opengl)
   implementation(libs.play.services.location)
   implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

@@ -22,10 +22,10 @@ enum class RouteProfile(val label: String, val osrmProfilePath: String) {
 }
 
 enum class MapTileStyle(val label: String, val attribution: String) {
-    STANDARD("Original OSM", "© OpenStreetMap contributors"),
-    STREET("Detailed Street", "Esri, HERE, Garmin, © OpenStreetMap"),
-    SATELLITE("Satellite", "Esri, Maxar, Earthstar Geographics"),
-    DARK("Dark Filter", "© OpenStreetMap contributors")
+    STANDARD("Vector Map", "© OpenFreeMap • © OpenStreetMap"),
+    STREET("Detailed Street", "© OpenFreeMap • © OpenStreetMap"),
+    SATELLITE("Satellite Hybrid", "Esri, Maxar • © OpenStreetMap"),
+    DARK("Dark Vector", "© OpenFreeMap • © OpenStreetMap")
 }
 
 enum class LocationCategory(val label: String) {

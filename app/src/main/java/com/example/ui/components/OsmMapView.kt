@@ -1,21 +1,18 @@
 package com.example.ui.components
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.graphics.drawable.BitmapDrawable
-import android.os.SystemClock
-import android.view.MotionEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -33,114 +30,249 @@ import com.example.ui.MapCameraRequest
 import com.example.ui.theme.RadarEmerald
 import com.example.ui.theme.SignalCyan
 import com.example.ui.theme.VoidBlack
-import org.osmdroid.events.MapEventsReceiver
-import org.osmdroid.events.MapListener
-import org.osmdroid.events.ScrollEvent
-import org.osmdroid.events.ZoomEvent
-import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
-import org.osmdroid.util.GeoPoint
-import org.osmdroid.util.MapTileIndex
-import org.osmdroid.views.CustomZoomButtonsController
-import org.osmdroid.views.MapView
-import org.osmdroid.views.overlay.MapEventsOverlay
-import org.osmdroid.views.overlay.Marker
-import org.osmdroid.views.overlay.Polygon
-import org.osmdroid.views.overlay.Polyline
+import com.example.util.GeoMath
+import com.example.util.PinShiftIdentity
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.module.http.HttpRequestUtil
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.circleColor
+import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
+import org.maplibre.android.style.layers.PropertyFactory.circleRadius
+import org.maplibre.android.style.layers.PropertyFactory.fillColor
+import org.maplibre.android.style.layers.PropertyFactory.fillOpacity
+import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
+import org.maplibre.android.style.layers.PropertyFactory.iconImage
+import org.maplibre.android.style.layers.PropertyFactory.lineCap
+import org.maplibre.android.style.layers.PropertyFactory.lineColor
+import org.maplibre.android.style.layers.PropertyFactory.lineJoin
+import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
+import org.maplibre.geojson.Polygon
+
+private const val MIN_ZOOM_LEVEL = 2.0
+private const val MAX_ZOOM_LEVEL = 22.0
+
+private const val STYLE_LIBERTY_URL = "https://tiles.openfreemap.org/styles/liberty"
+private const val STYLE_BRIGHT_URL = "https://tiles.openfreemap.org/styles/bright"
+private const val STYLE_DARK_URL = "https://tiles.openfreemap.org/styles/dark"
+
+// Hybrid Satellite style: Esri World_Imagery capped at maxzoom 18 so MapLibre smoothly
+// overzooms past z18 instead of fetching Esri's gray "Map data not yet available" placeholders,
+// topped with razor-sharp OpenFreeMap vector roads, borders, and place labels up to zoom 22.
+private val SATELLITE_HYBRID_STYLE_JSON = """
+{
+  "version": 8,
+  "name": "PinShift Satellite Hybrid",
+  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  "sources": {
+    "esri-imagery": {
+      "type": "raster",
+      "tiles": [
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+      ],
+      "tileSize": 256,
+      "minzoom": 0,
+      "maxzoom": 18
+    },
+    "openmaptiles": {
+      "type": "vector",
+      "url": "https://tiles.openfreemap.org/planet"
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": { "background-color": "#121A24" }
+    },
+    {
+      "id": "satellite-imagery",
+      "type": "raster",
+      "source": "esri-imagery",
+      "paint": {
+        "raster-fade-duration": 150
+      }
+    },
+    {
+      "id": "hybrid-roads-casing",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "minzoom": 10,
+      "filter": ["in", "class", "motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "rgba(11, 15, 20, 0.55)",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.2, 14, 3.0, 18, 6.0, 22, 10.0]
+      }
+    },
+    {
+      "id": "hybrid-roads",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "minzoom": 10,
+      "filter": ["in", "class", "motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": [
+          "match", ["get", "class"],
+          "motorway", "rgba(255, 210, 120, 0.85)",
+          "trunk", "rgba(255, 225, 160, 0.80)",
+          "primary", "rgba(255, 255, 255, 0.72)",
+          "rgba(255, 255, 255, 0.42)"
+        ],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.8, 14, 1.8, 18, 3.6, 22, 6.5]
+      }
+    },
+    {
+      "id": "hybrid-boundaries",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "boundary",
+      "filter": ["in", "admin_level", 2, 4],
+      "paint": {
+        "line-color": "rgba(255, 255, 255, 0.65)",
+        "line-width": 1.2,
+        "line-dasharray": [3, 2]
+      }
+    },
+    {
+      "id": "hybrid-road-labels",
+      "type": "symbol",
+      "source": "openmaptiles",
+      "source-layer": "transportation_name",
+      "minzoom": 13,
+      "layout": {
+        "symbol-placement": "line",
+        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 13, 10, 18, 13, 22, 15],
+        "text-max-angle": 30
+      },
+      "paint": {
+        "text-color": "#FFFFFF",
+        "text-halo-color": "rgba(11, 15, 20, 0.90)",
+        "text-halo-width": 1.6
+      }
+    },
+    {
+      "id": "hybrid-place-labels",
+      "type": "symbol",
+      "source": "openmaptiles",
+      "source-layer": "place",
+      "minzoom": 3,
+      "filter": ["in", "class", "country", "state", "city", "town", "village", "suburb", "neighbourhood"],
+      "layout": {
+        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
+        "text-font": ["Noto Sans Bold"],
+        "text-size": [
+          "match", ["get", "class"],
+          "country", 14,
+          "state", 12,
+          "city", 14,
+          "town", 12,
+          11
+        ]
+      },
+      "paint": {
+        "text-color": "#FFFFFF",
+        "text-halo-color": "rgba(11, 15, 20, 0.92)",
+        "text-halo-width": 1.8
+      }
+    }
+  ]
+}
+""".trimIndent()
+
+private const val ROUTE_SOURCE_ID = "pinshift-route-source"
+private const val ROUTE_CASING_LAYER_ID = "pinshift-route-casing"
+private const val ROUTE_LINE_LAYER_ID = "pinshift-route-line"
+
+private const val ACCURACY_SOURCE_ID = "pinshift-accuracy-source"
+private const val ACCURACY_FILL_LAYER_ID = "pinshift-accuracy-fill"
+private const val ACCURACY_OUTLINE_LAYER_ID = "pinshift-accuracy-outline"
+
+private const val MY_LOCATION_SOURCE_ID = "pinshift-myloc-source"
+private const val MY_LOCATION_LAYER_ID = "pinshift-myloc-layer"
+
+private const val STOPS_SOURCE_ID = "pinshift-stops-source"
+private const val STOPS_HIT_LAYER_ID = "pinshift-stops-hit"
+private const val STOPS_ICON_LAYER_ID = "pinshift-stops-icon"
+
+private const val BEACON_SOURCE_ID = "pinshift-beacon-source"
+private const val BEACON_LAYER_ID = "pinshift-beacon-layer"
+
+private const val IMAGE_BEACON = "pinshift-beacon-img"
+private const val IMAGE_MY_LOCATION = "pinshift-myloc-img"
+private const val PROP_STOP_ICON = "icon"
+private const val PROP_STOP_INDEX = "stopIndex"
+
+@Volatile
+private var mapLibreInitialized = false
+
+private fun ensureMapLibreInitialized(context: Context) {
+    if (mapLibreInitialized) return
+    synchronized(OsmMapHandle::class.java) {
+        if (mapLibreInitialized) return
+        val client = OkHttpClient.Builder()
+            .addInterceptor(
+                Interceptor { chain ->
+                    chain.proceed(
+                        chain.request().newBuilder()
+                            .header("User-Agent", PinShiftIdentity.USER_AGENT)
+                            .build()
+                    )
+                }
+            )
+            .build()
+        HttpRequestUtil.setOkHttpClient(client)
+        MapLibre.getInstance(context.applicationContext)
+        mapLibreInitialized = true
+    }
+}
+
+private fun styleBuilderFor(style: MapTileStyle): Style.Builder = when (style) {
+    MapTileStyle.STANDARD -> Style.Builder().fromUri(STYLE_LIBERTY_URL)
+    MapTileStyle.STREET -> Style.Builder().fromUri(STYLE_BRIGHT_URL)
+    MapTileStyle.DARK -> Style.Builder().fromUri(STYLE_DARK_URL)
+    MapTileStyle.SATELLITE -> Style.Builder().fromJson(SATELLITE_HYBRID_STYLE_JSON)
+}
 
 class OsmMapHandle {
-    internal var mapView: MapView? = null
+    internal var map: MapLibreMap? = null
 
     fun zoomIn() {
-        mapView?.controller?.zoomIn()
+        val m = map ?: return
+        if (m.cameraPosition.zoom < MAX_ZOOM_LEVEL) {
+            m.animateCamera(CameraUpdateFactory.zoomIn(), 220)
+        }
     }
 
     fun zoomOut() {
-        mapView?.controller?.zoomOut()
+        val m = map ?: return
+        if (m.cameraPosition.zoom > MIN_ZOOM_LEVEL) {
+            m.animateCamera(CameraUpdateFactory.zoomOut(), 220)
+        }
     }
-}
-
-private val ArcGisWorldStreetSource: OnlineTileSourceBase = object : OnlineTileSourceBase(
-    "ArcGIS_World_Street",
-    0,
-    19,
-    256,
-    ".jpg",
-    arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/"),
-    "Esri, HERE, Garmin, © OpenStreetMap contributors"
-) {
-    override fun getTileURLString(pMapTileIndex: Long): String {
-        val z = MapTileIndex.getZoom(pMapTileIndex)
-        val y = MapTileIndex.getY(pMapTileIndex)
-        val x = MapTileIndex.getX(pMapTileIndex)
-        return "$baseUrl$z/$y/$x"
-    }
-}
-
-private val ArcGisWorldImagerySource: OnlineTileSourceBase = object : OnlineTileSourceBase(
-    "ArcGIS_World_Imagery",
-    0,
-    19,
-    256,
-    ".jpg",
-    arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/"),
-    "Source: Esri, Maxar, Earthstar Geographics"
-) {
-    override fun getTileURLString(pMapTileIndex: Long): String {
-        val z = MapTileIndex.getZoom(pMapTileIndex)
-        val y = MapTileIndex.getY(pMapTileIndex)
-        val x = MapTileIndex.getX(pMapTileIndex)
-        return "$baseUrl$z/$y/$x"
-    }
-}
-
-private fun tileSourceFor(style: MapTileStyle) = when (style) {
-    MapTileStyle.STANDARD, MapTileStyle.DARK -> TileSourceFactory.MAPNIK
-    MapTileStyle.STREET -> ArcGisWorldStreetSource
-    MapTileStyle.SATELLITE -> ArcGisWorldImagerySource
-}
-
-private fun createObsidianCyanFilter(): ColorMatrixColorFilter {
-    val desaturate = ColorMatrix().apply { setSaturation(0.28f) }
-    val obsidianCyan = ColorMatrix(
-        floatArrayOf(
-            -0.78f, 0f, 0f, 0f, 202f,
-            0f, -0.93f, 0f, 0f, 245f,
-            0f, 0f, -0.98f, 0f, 266f,
-            0f, 0f, 0f, 1f, 0f
-        )
-    )
-    obsidianCyan.preConcat(desaturate)
-    return ColorMatrixColorFilter(obsidianCyan)
-}
-
-private val StandardOsmBackground = android.graphics.Color.rgb(242, 239, 233)
-private val SatelliteBackground = android.graphics.Color.rgb(18, 26, 36)
-private val DarkGridLineColor = android.graphics.Color.rgb(24, 35, 48)
-private val StandardGridLineColor = android.graphics.Color.rgb(220, 216, 208)
-
-private fun applyMapStyle(
-    mapView: MapView,
-    style: MapTileStyle,
-    darkTileFilter: ColorMatrixColorFilter
-) {
-    val isDark = style == MapTileStyle.DARK
-    val isSatellite = style == MapTileStyle.SATELLITE
-    val nextSource = tileSourceFor(style)
-    if (mapView.tileProvider.tileSource.name() != nextSource.name()) {
-        mapView.setTileSource(nextSource)
-    }
-    mapView.overlayManager.tilesOverlay.setColorFilter(if (isDark) darkTileFilter else null)
-    val bg = when {
-        isDark -> VoidBlack.toArgb()
-        isSatellite -> SatelliteBackground
-        else -> StandardOsmBackground
-    }
-    val grid = if (isDark || isSatellite) DarkGridLineColor else StandardGridLineColor
-    mapView.overlayManager.tilesOverlay.loadingBackgroundColor = bg
-    mapView.overlayManager.tilesOverlay.loadingLineColor = grid
-    mapView.setBackgroundColor(bg)
-    mapView.invalidate()
 }
 
 @Composable
@@ -161,163 +293,25 @@ fun OsmMapView(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val liveSession by MockSessionController.sessionState.collectAsStateWithLifecycle()
-    val latestOnWaypointJump by rememberUpdatedState(onWaypointJump)
 
-    val darkTileFilter = remember { createObsidianCyanFilter() }
-    // BUG-04 fix: track programmatic flight window so animateTo never misclassifies as user pan
-    val suppressUserPanUntilMs = remember { mutableLongStateOf(0L) }
+    val latestOnWaypointJump by rememberUpdatedState(onWaypointJump)
+    val latestOnCenterChanged by rememberUpdatedState(onCenterChanged)
+    val latestOnMapTapped by rememberUpdatedState(onMapTapped)
+    val latestOnCameraRequestHandled by rememberUpdatedState(onCameraRequestHandled)
 
     val mapView = remember {
+        ensureMapLibreInitialized(context)
         MapView(context).apply {
-            setMultiTouchControls(true)
-            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-            minZoomLevel = 3.0
-            maxZoomLevel = 19.0
-            setZoomRounding(true)
-            isHorizontalMapRepetitionEnabled = true
-            isVerticalMapRepetitionEnabled = false
-            // Crisp raster scaling: avoid full 3x DPI stretching blur while keeping street labels readable
-            setTilesScaledToDpi(false)
-            setTilesScaleFactor(1.35f)
-            setTileSource(tileSourceFor(mapStyle))
-            applyMapStyle(this, mapStyle, darkTileFilter)
-            controller.setZoom(15.0)
-            // Broad initial view until saved coordinate or real GPS sync arrives
-            controller.setCenter(GeoPoint(20.5937, 78.9629))
+            onCreate(null)
         }
     }
 
-    DisposableEffect(mapView) {
-        mapHandle.mapView = mapView
-        onDispose {
-            mapHandle.mapView = null
-            mapView.onDetach()
-        }
-    }
+    var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
+    var activeStyle by remember { mutableStateOf<Style?>(null) }
+    var loadedStyleKey by remember { mutableStateOf<MapTileStyle?>(null) }
 
-    DisposableEffect(lifecycleOwner, mapView) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    val latestOnCenterChanged = androidx.compose.runtime.rememberUpdatedState(onCenterChanged)
-    val latestOnMapTapped = androidx.compose.runtime.rememberUpdatedState(onMapTapped)
-
-    DisposableEffect(mapView) {
-        var userTouchActive = false
-        val listener = object : MapListener {
-            override fun onScroll(event: ScrollEvent?): Boolean {
-                val center = mapView.mapCenter
-                val isProgrammatic = SystemClock.elapsedRealtime() < suppressUserPanUntilMs.longValue
-                val fromUser = userTouchActive && !isProgrammatic
-                latestOnCenterChanged.value(center.latitude, center.longitude, fromUser)
-                return false
-            }
-
-            override fun onZoom(event: ZoomEvent?): Boolean = false
-        }
-        val eventsOverlay = MapEventsOverlay(object : MapEventsReceiver {
-            override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
-                p ?: return false
-                latestOnMapTapped.value(p.latitude, p.longitude)
-                return true
-            }
-
-            override fun longPressHelper(p: GeoPoint?): Boolean {
-                p ?: return false
-                latestOnMapTapped.value(p.latitude, p.longitude)
-                return true
-            }
-        })
-
-        mapView.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                    userTouchActive = true
-                    suppressUserPanUntilMs.longValue = 0L
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    userTouchActive = false
-                }
-            }
-            false
-        }
-        mapView.addMapListener(listener)
-        mapView.overlays.add(0, eventsOverlay)
-
-        onDispose {
-            mapView.removeMapListener(listener)
-            mapView.overlays.remove(eventsOverlay)
-            mapView.setOnTouchListener(null)
-        }
-    }
-
-    LaunchedEffect(mapStyle) {
-        applyMapStyle(mapView, mapStyle, darkTileFilter)
-    }
-
-    LaunchedEffect(cameraRequest?.token) {
-        cameraRequest ?: return@LaunchedEffect
-        suppressUserPanUntilMs.longValue = SystemClock.elapsedRealtime() + 1200L
-        val target = GeoPoint(cameraRequest.latitude, cameraRequest.longitude)
-        if (cameraRequest.zoom != null) {
-            mapView.controller.setZoom(cameraRequest.zoom)
-        }
-        mapView.controller.animateTo(target)
-        onCameraRequestHandled()
-    }
-
-    // PERF-01 fix: split static route/waypoint overlays from per-tick beacon repositioning
-    val routeLineCasing = remember {
-        Polyline().apply {
-            outlinePaint.color = android.graphics.Color.argb(175, 11, 15, 20)
-            outlinePaint.strokeWidth = 15f
-            outlinePaint.strokeCap = Paint.Cap.ROUND
-            outlinePaint.strokeJoin = Paint.Join.ROUND
-            outlinePaint.isAntiAlias = true
-        }
-    }
-    val routeLine = remember {
-        Polyline().apply {
-            outlinePaint.color = SignalCyan.toArgb()
-            outlinePaint.strokeWidth = 9f
-            outlinePaint.strokeCap = Paint.Cap.ROUND
-            outlinePaint.strokeJoin = Paint.Join.ROUND
-            outlinePaint.isAntiAlias = true
-        }
-    }
-    val accuracyCircle = remember {
-        Polygon().apply {
-            fillPaint.color = android.graphics.Color.argb(42, 0, 230, 118)
-            outlinePaint.color = RadarEmerald.toArgb()
-            outlinePaint.strokeWidth = 2.5f
-            outlinePaint.isAntiAlias = true
-        }
-    }
-    val activeBeaconDrawable = remember(context) { createBeaconDrawable(context) }
-    val activeMarker = remember {
-        Marker(mapView).apply {
-            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-            icon = activeBeaconDrawable
-            setInfoWindow(null)
-        }
-    }
-    val myLocationDrawable = remember(context) { createMyLocationDrawable(context) }
-    val myLocationMarker = remember {
-        Marker(mapView).apply {
-            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-            icon = myLocationDrawable
-            setInfoWindow(null)
-        }
-    }
-    val waypointMarkers = remember { mutableListOf<Marker>() }
+    val beaconBitmap = remember { createBeaconBitmap() }
+    val myLocationBitmap = remember { createMyLocationBitmap() }
 
     val isLive = liveSession.status == SessionStatus.ACTIVE || liveSession.status == SessionStatus.PAUSED
     val shouldShowRoute = showRouteWaypoints || (isLive && liveSession.mode == SimulationMode.ROUTE)
@@ -355,88 +349,206 @@ fun OsmMapView(
             draftWaypoints
         }
     }
+    val latestDisplayedStops by rememberUpdatedState(displayedStopMarkers)
 
-    // Rebuild road polyline & numbered stop badges ONLY when the path or stop list actually changes
-    LaunchedEffect(displayedPathPoints, displayedStopMarkers) {
-        mapView.overlays.remove(routeLineCasing)
-        mapView.overlays.remove(routeLine)
-        waypointMarkers.forEach { mapView.overlays.remove(it) }
-        waypointMarkers.clear()
+    // Initialize MapLibreMap instance once
+    DisposableEffect(mapView) {
+        var userPanActive = false
+        var moveListener: MapLibreMap.OnCameraMoveListener? = null
+        var moveStartedListener: MapLibreMap.OnCameraMoveStartedListener? = null
+        var clickListener: MapLibreMap.OnMapClickListener? = null
+        var longClickListener: MapLibreMap.OnMapLongClickListener? = null
 
-        if (displayedPathPoints.size >= 2) {
-            val geoPoints = displayedPathPoints.map { GeoPoint(it.latitude, it.longitude) }
-            routeLineCasing.setPoints(geoPoints)
-            routeLine.setPoints(geoPoints)
-            mapView.overlays.add(routeLineCasing)
-            mapView.overlays.add(routeLine)
-        }
-        displayedStopMarkers.forEachIndexed { idx, pt ->
-            val marker = Marker(mapView).apply {
-                position = GeoPoint(pt.latitude, pt.longitude)
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                icon = createWaypointBadge(
-                    context = context,
-                    number = idx + 1,
-                    isStart = idx == 0,
-                    isEnd = idx == displayedStopMarkers.lastIndex
-                )
-                setInfoWindow(null)
-                setOnMarkerClickListener { _, _ ->
-                    val current = MockSessionController.sessionState.value
-                    val liveRoute = (current.status == SessionStatus.ACTIVE || current.status == SessionStatus.PAUSED) &&
-                        current.mode == SimulationMode.ROUTE
-                    if (liveRoute) {
-                        val jumpIdx = com.example.util.GeoMath.findNearestPointIndex(
-                            current.routeWaypoints,
-                            pt
-                        )
-                        MockSessionController.requestJumpToWaypoint(jumpIdx)
-                        latestOnWaypointJump(idx + 1)
-                        true
-                    } else {
-                        false
-                    }
+        mapView.getMapAsync { mlMap ->
+            mapRef = mlMap
+            mapHandle.map = mlMap
+
+            mlMap.setMinZoomPreference(MIN_ZOOM_LEVEL)
+            mlMap.setMaxZoomPreference(MAX_ZOOM_LEVEL)
+            mlMap.uiSettings.apply {
+                isZoomGesturesEnabled = true
+                isScrollGesturesEnabled = true
+                isRotateGesturesEnabled = true
+                isTiltGesturesEnabled = true
+                isDoubleTapGesturesEnabled = true
+                isCompassEnabled = false
+                // Attribution is rendered cleanly inside MapScreen's top pill row
+                isLogoEnabled = false
+                isAttributionEnabled = false
+            }
+            mlMap.cameraPosition = CameraPosition.Builder()
+                .target(LatLng(20.5937, 78.9629))
+                .zoom(15.0)
+                .build()
+
+            moveStartedListener = MapLibreMap.OnCameraMoveStartedListener { reason ->
+                userPanActive = (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE)
+            }
+            moveListener = MapLibreMap.OnCameraMoveListener {
+                val target = mlMap.cameraPosition.target ?: return@OnCameraMoveListener
+                if (target.latitude.isFinite() && target.longitude.isFinite()) {
+                    latestOnCenterChanged(target.latitude, target.longitude, userPanActive)
                 }
             }
-            waypointMarkers.add(marker)
-            mapView.overlays.add(marker)
-        }
-        mapView.invalidate()
-    }
-
-    // Show subtle blue current-location dot when device GPS fix is known and not spoofing
-    LaunchedEffect(isLive, deviceLocation) {
-        if (!isLive && deviceLocation != null) {
-            myLocationMarker.position = GeoPoint(deviceLocation.latitude, deviceLocation.longitude)
-            if (!mapView.overlays.contains(myLocationMarker)) {
-                mapView.overlays.add(myLocationMarker)
+            clickListener = MapLibreMap.OnMapClickListener { latLng ->
+                val screenPt = mlMap.projection.toScreenLocation(latLng)
+                val hits = runCatching {
+                    mlMap.queryRenderedFeatures(screenPt, STOPS_HIT_LAYER_ID, STOPS_ICON_LAYER_ID)
+                }.getOrDefault(emptyList())
+                val current = MockSessionController.sessionState.value
+                val liveRoute = (current.status == SessionStatus.ACTIVE || current.status == SessionStatus.PAUSED) &&
+                    current.mode == SimulationMode.ROUTE
+                val stopIdx = hits.firstOrNull()
+                    ?.takeIf { it.hasProperty(PROP_STOP_INDEX) }
+                    ?.getNumberProperty(PROP_STOP_INDEX)
+                    ?.toInt()
+                if (liveRoute && stopIdx != null && stopIdx in latestDisplayedStops.indices) {
+                    val stopPt = latestDisplayedStops[stopIdx]
+                    val jumpIdx = GeoMath.findNearestPointIndex(current.routeWaypoints, stopPt)
+                    MockSessionController.requestJumpToWaypoint(jumpIdx)
+                    latestOnWaypointJump(stopIdx + 1)
+                } else {
+                    latestOnMapTapped(latLng.latitude, latLng.longitude)
+                }
+                true
             }
-        } else {
-            mapView.overlays.remove(myLocationMarker)
+            longClickListener = MapLibreMap.OnMapLongClickListener { latLng ->
+                latestOnMapTapped(latLng.latitude, latLng.longitude)
+                true
+            }
+
+            mlMap.addOnCameraMoveStartedListener(moveStartedListener)
+            mlMap.addOnCameraMoveListener(moveListener)
+            mlMap.addOnMapClickListener(clickListener)
+            mlMap.addOnMapLongClickListener(longClickListener)
         }
-        mapView.invalidate()
+
+        onDispose {
+            val mlMap = mapRef
+            if (mlMap != null) {
+                moveStartedListener?.let(mlMap::removeOnCameraMoveStartedListener)
+                moveListener?.let(mlMap::removeOnCameraMoveListener)
+                clickListener?.let(mlMap::removeOnMapClickListener)
+                longClickListener?.let(mlMap::removeOnMapLongClickListener)
+            }
+            mapHandle.map = null
+            activeStyle = null
+            loadedStyleKey = null
+            mapRef = null
+            mapView.onDestroy()
+        }
     }
 
-    // Reposition existing beacon & accuracy circle smoothly on each tick (zero bitmap churn!)
-    LaunchedEffect(isLive, liveSession.currentLat, liveSession.currentLng, liveSession.accuracyMeters) {
+    // Forward Android Lifecycle callbacks to MapLibre MapView
+    DisposableEffect(lifecycleOwner, mapView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Load or swap MapLibre style and register overlay sources/layers
+    LaunchedEffect(mapRef, mapStyle) {
+        val mlMap = mapRef ?: return@LaunchedEffect
+        if (loadedStyleKey == mapStyle && activeStyle != null) return@LaunchedEffect
+        activeStyle = null
+        mlMap.setStyle(styleBuilderFor(mapStyle)) { style ->
+            installOverlayLayers(style, beaconBitmap, myLocationBitmap)
+            activeStyle = style
+            loadedStyleKey = mapStyle
+        }
+    }
+
+    // Animate camera on explicit search/jump/locate requests
+    LaunchedEffect(mapRef, cameraRequest?.token) {
+        val req = cameraRequest ?: return@LaunchedEffect
+        val mlMap = mapRef ?: return@LaunchedEffect
+        val targetZoom = (req.zoom ?: mlMap.cameraPosition.zoom).coerceIn(MIN_ZOOM_LEVEL, MAX_ZOOM_LEVEL)
+        val pos = CameraPosition.Builder()
+            .target(LatLng(req.latitude, req.longitude))
+            .zoom(targetZoom)
+            .build()
+        mlMap.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 500)
+        latestOnCameraRequestHandled()
+    }
+
+    // Update road polyline
+    LaunchedEffect(activeStyle, displayedPathPoints) {
+        val style = activeStyle ?: return@LaunchedEffect
+        val source = style.getSourceAs<GeoJsonSource>(ROUTE_SOURCE_ID) ?: return@LaunchedEffect
+        if (displayedPathPoints.size >= 2) {
+            val coords = displayedPathPoints.map { Point.fromLngLat(it.longitude, it.latitude) }
+            source.setGeoJson(LineString.fromLngLats(coords))
+        } else {
+            source.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+        }
+    }
+
+    // Update numbered stop badges
+    LaunchedEffect(activeStyle, displayedStopMarkers) {
+        val style = activeStyle ?: return@LaunchedEffect
+        val source = style.getSourceAs<GeoJsonSource>(STOPS_SOURCE_ID) ?: return@LaunchedEffect
+        if (displayedStopMarkers.isEmpty()) {
+            source.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+            return@LaunchedEffect
+        }
+        val features = displayedStopMarkers.mapIndexed { idx, pt ->
+            val isStart = idx == 0
+            val isEnd = idx == displayedStopMarkers.lastIndex
+            val role = when {
+                isStart -> "start"
+                isEnd -> "end"
+                else -> "mid"
+            }
+            val iconId = "pinshift-stop-$role-${idx + 1}"
+            if (style.getImage(iconId) == null) {
+                style.addImage(iconId, createWaypointBadgeBitmap(idx + 1, isStart, isEnd))
+            }
+            Feature.fromGeometry(Point.fromLngLat(pt.longitude, pt.latitude)).apply {
+                addStringProperty(PROP_STOP_ICON, iconId)
+                addNumberProperty(PROP_STOP_INDEX, idx)
+            }
+        }
+        source.setGeoJson(FeatureCollection.fromFeatures(features))
+    }
+
+    // Update real device GPS blue dot (hidden while spoofing)
+    LaunchedEffect(activeStyle, isLive, deviceLocation) {
+        val style = activeStyle ?: return@LaunchedEffect
+        val source = style.getSourceAs<GeoJsonSource>(MY_LOCATION_SOURCE_ID) ?: return@LaunchedEffect
+        if (!isLive && deviceLocation != null &&
+            deviceLocation.latitude.isFinite() && deviceLocation.longitude.isFinite()
+        ) {
+            source.setGeoJson(Point.fromLngLat(deviceLocation.longitude, deviceLocation.latitude))
+        } else {
+            source.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+        }
+    }
+
+    // Update active spoof beacon & accuracy circle smoothly on each tick
+    LaunchedEffect(activeStyle, isLive, liveSession.currentLat, liveSession.currentLng, liveSession.accuracyMeters) {
+        val style = activeStyle ?: return@LaunchedEffect
+        val beaconSource = style.getSourceAs<GeoJsonSource>(BEACON_SOURCE_ID) ?: return@LaunchedEffect
+        val accuracySource = style.getSourceAs<GeoJsonSource>(ACCURACY_SOURCE_ID) ?: return@LaunchedEffect
         if (isLive && liveSession.currentLat.isFinite() && liveSession.currentLng.isFinite()) {
-            val center = GeoPoint(liveSession.currentLat, liveSession.currentLng)
-            val safeAcc = liveSession.accuracyMeters.takeIf { it.isFinite() } ?: 8f
-            val radius = safeAcc.toDouble().coerceAtLeast(8.0)
-            accuracyCircle.points = Polygon.pointsAsCircle(center, radius)
-            activeMarker.position = center
-
-            if (!mapView.overlays.contains(accuracyCircle)) {
-                mapView.overlays.add(accuracyCircle)
-            }
-            if (!mapView.overlays.contains(activeMarker)) {
-                mapView.overlays.add(activeMarker)
-            }
+            val lat = liveSession.currentLat
+            val lng = liveSession.currentLng
+            val safeAcc = (liveSession.accuracyMeters.takeIf { it.isFinite() } ?: 8f)
+                .toDouble()
+                .coerceAtLeast(8.0)
+            beaconSource.setGeoJson(Point.fromLngLat(lng, lat))
+            accuracySource.setGeoJson(buildCirclePolygon(lat, lng, safeAcc))
         } else {
-            mapView.overlays.remove(accuracyCircle)
-            mapView.overlays.remove(activeMarker)
+            beaconSource.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+            accuracySource.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
         }
-        mapView.invalidate()
     }
 
     AndroidView(
@@ -445,7 +557,96 @@ fun OsmMapView(
     )
 }
 
-private fun createMyLocationDrawable(context: android.content.Context): BitmapDrawable {
+private fun installOverlayLayers(
+    style: Style,
+    beaconBitmap: Bitmap,
+    myLocationBitmap: Bitmap
+) {
+    style.addImage(IMAGE_BEACON, beaconBitmap)
+    style.addImage(IMAGE_MY_LOCATION, myLocationBitmap)
+
+    val empty = FeatureCollection.fromFeatures(emptyArray())
+    style.addSource(GeoJsonSource(ROUTE_SOURCE_ID, empty))
+    style.addSource(GeoJsonSource(ACCURACY_SOURCE_ID, empty))
+    style.addSource(GeoJsonSource(MY_LOCATION_SOURCE_ID, empty))
+    style.addSource(GeoJsonSource(STOPS_SOURCE_ID, empty))
+    style.addSource(GeoJsonSource(BEACON_SOURCE_ID, empty))
+
+    style.addLayer(
+        LineLayer(ROUTE_CASING_LAYER_ID, ROUTE_SOURCE_ID).withProperties(
+            lineColor(android.graphics.Color.argb(185, 11, 15, 20)),
+            lineWidth(7.5f),
+            lineCap(Property.LINE_CAP_ROUND),
+            lineJoin(Property.LINE_JOIN_ROUND)
+        )
+    )
+    style.addLayer(
+        LineLayer(ROUTE_LINE_LAYER_ID, ROUTE_SOURCE_ID).withProperties(
+            lineColor(SignalCyan.toArgb()),
+            lineWidth(4.5f),
+            lineCap(Property.LINE_CAP_ROUND),
+            lineJoin(Property.LINE_JOIN_ROUND)
+        )
+    )
+    style.addLayer(
+        FillLayer(ACCURACY_FILL_LAYER_ID, ACCURACY_SOURCE_ID).withProperties(
+            fillColor(RadarEmerald.toArgb()),
+            fillOpacity(0.16f)
+        )
+    )
+    style.addLayer(
+        LineLayer(ACCURACY_OUTLINE_LAYER_ID, ACCURACY_SOURCE_ID).withProperties(
+            lineColor(RadarEmerald.toArgb()),
+            lineWidth(1.6f)
+        )
+    )
+    style.addLayer(
+        SymbolLayer(MY_LOCATION_LAYER_ID, MY_LOCATION_SOURCE_ID).withProperties(
+            iconImage(IMAGE_MY_LOCATION),
+            iconAllowOverlap(true),
+            iconIgnorePlacement(true)
+        )
+    )
+    // Transparent hit target circle slightly larger than badge for easy stop tapping
+    style.addLayer(
+        CircleLayer(STOPS_HIT_LAYER_ID, STOPS_SOURCE_ID).withProperties(
+            circleRadius(18f),
+            circleColor(android.graphics.Color.TRANSPARENT),
+            circleOpacity(0f)
+        )
+    )
+    style.addLayer(
+        SymbolLayer(STOPS_ICON_LAYER_ID, STOPS_SOURCE_ID).withProperties(
+            iconImage(Expression.get(PROP_STOP_ICON)),
+            iconAllowOverlap(true),
+            iconIgnorePlacement(true)
+        )
+    )
+    style.addLayer(
+        SymbolLayer(BEACON_LAYER_ID, BEACON_SOURCE_ID).withProperties(
+            iconImage(IMAGE_BEACON),
+            iconAllowOverlap(true),
+            iconIgnorePlacement(true)
+        )
+    )
+}
+
+private fun buildCirclePolygon(
+    centerLat: Double,
+    centerLng: Double,
+    radiusMeters: Double,
+    steps: Int = 48
+): Polygon {
+    val ring = ArrayList<Point>(steps + 1)
+    for (i in 0..steps) {
+        val bearing = (i.toDouble() / steps) * 360.0
+        val pt = GeoMath.offsetPoint(centerLat, centerLng, radiusMeters, bearing)
+        ring.add(Point.fromLngLat(pt.longitude, pt.latitude))
+    }
+    return Polygon.fromLngLats(listOf(ring))
+}
+
+private fun createMyLocationBitmap(): Bitmap {
     val sizePx = 56
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
@@ -470,10 +671,10 @@ private fun createMyLocationDrawable(context: android.content.Context): BitmapDr
     }
     canvas.drawCircle(cx, cy, 9.5f, blueCore)
 
-    return BitmapDrawable(context.resources, bitmap)
+    return bitmap
 }
 
-private fun createBeaconDrawable(context: android.content.Context): BitmapDrawable {
+private fun createBeaconBitmap(): Bitmap {
     val sizePx = 64
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
@@ -505,15 +706,14 @@ private fun createBeaconDrawable(context: android.content.Context): BitmapDrawab
     }
     canvas.drawCircle(cx, cy, 4f, whiteDot)
 
-    return BitmapDrawable(context.resources, bitmap)
+    return bitmap
 }
 
-private fun createWaypointBadge(
-    context: android.content.Context,
+private fun createWaypointBadgeBitmap(
     number: Int,
     isStart: Boolean,
     isEnd: Boolean
-): BitmapDrawable {
+): Bitmap {
     val sizePx = 56
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
@@ -547,5 +747,5 @@ private fun createWaypointBadge(
     val textY = cy - (textPaint.descent() + textPaint.ascent()) / 2f
     canvas.drawText(number.toString(), cx, textY, textPaint)
 
-    return BitmapDrawable(context.resources, bitmap)
+    return bitmap
 }

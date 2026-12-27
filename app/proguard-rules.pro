@@ -25,5 +25,5 @@
 -dontwarn okhttp3.**
 -dontwarn retrofit2.**
 -dontwarn com.squareup.moshi.**
--dontwarn org.osmdroid.**
+-dontwarn org.maplibre.**
 -dontwarn com.google.android.gms.**

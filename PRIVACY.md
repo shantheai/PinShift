@@ -19,7 +19,7 @@ Cloud backup is **disabled** (`backup_rules.xml` and `data_extraction_rules.xml`
 ## 3. Third-Party Network Requests
 
 PinShift communicates with OpenStreetMap services using a unified `User-Agent` header (`PinShiftAndroid/1.0 (https://github.com/shantheai/PinShift)`):
-- **OpenStreetMap Tile Server (`tile.openstreetmap.org`)** (Original OSM / Dark Filter layers) and **Esri ArcGIS Tile Servers (`server.arcgisonline.com`)** (Detailed Street / Satellite layers): Map tile requests reveal the approximate map area you are viewing.
+- **OpenFreeMap Vector Tiles (`tiles.openfreemap.org`)** (Vector Map / Detailed Street / Dark Vector layers and Hybrid labels) and **Esri ArcGIS Imagery (`server.arcgisonline.com`)** (Satellite Hybrid imagery layer): Map tile requests reveal the approximate map area you are viewing.
 - **OpenStreetMap Nominatim (`nominatim.openstreetmap.org`)**:
   - **Place Search**: Sends the text query you type into the search bar.
   - **Automatic Reverse-Geocoding**: Enabled by default to resolve human-readable place names for the selected coordinates (rate-limited to ≥ 1.1 seconds between calls with local caching). You can disable automatic reverse-geocoding at any time in **Settings → Privacy & Geocoding**.
