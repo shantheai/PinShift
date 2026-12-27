@@ -305,6 +305,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun onMapTapped(lat: Double, lng: Double) {
         val current = localState.value
         if (current.selectedMode == SimulationMode.ROUTE) {
+            val live = MockSessionController.sessionState.value
+            val isLiveRoute = (live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED) &&
+                live.mode == SimulationMode.ROUTE
+            if (isLiveRoute) {
+                _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_stop_route_to_edit)))
+                return
+            }
             appendDraftWaypoint(LatLngPoint(lat, lng))
         } else {
             hasUserMovedTarget = true
@@ -585,7 +592,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_route_need_two_start)))
                     return
                 }
-                val name = state.draftRouteName.ifBlank { "Live Route (${state.draftWaypoints.size} stops)" }
+                val name = state.draftRouteName.ifBlank { "Route (${state.draftWaypoints.size} stops)" }
                 launchResolvedRoute(
                     context = context,
                     routeId = null,
@@ -803,7 +810,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             name = route.name,
                             points = route.waypoints.map { LatLngPoint(it.latitude, it.longitude) },
                             speedKmh = route.speedKmh,
-                            loopMode = route.loopMode
+                            loopMode = route.loopMode,
+                            totalDistanceMeters = route.totalDistanceMeters
                         )
                     }
                 }
@@ -902,6 +910,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startNewRouteDraft() {
         routeFetchJob?.cancel()
         startRouteJob?.cancel()
+        val live = MockSessionController.sessionState.value
+        val stoppedLiveRoute = (live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED) &&
+            live.mode == SimulationMode.ROUTE
+        if (stoppedLiveRoute) {
+            MockSessionController.stop(app)
+        }
         localState.update {
             it.copy(
                 selectedMode = SimulationMode.ROUTE,
@@ -913,7 +927,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         _events.tryEmit(UiEvent.NavigateToMap)
-        _events.tryEmit(UiEvent.ShowMessage(app.getString(R.string.msg_tap_map_waypoints)))
+        _events.tryEmit(
+            UiEvent.ShowMessage(
+                app.getString(
+                    if (stoppedLiveRoute) R.string.msg_stopped_route_new_draft else R.string.msg_tap_map_waypoints
+                )
+            )
+        )
     }
 
     private fun scheduleRouteFetch(debounceMs: Long) {

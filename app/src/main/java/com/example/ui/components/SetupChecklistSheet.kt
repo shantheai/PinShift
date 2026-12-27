@@ -2,9 +2,7 @@ package com.example.ui.components
 
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -25,6 +22,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -41,14 +39,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.SetupReadiness
-import com.example.ui.theme.CautionAmber
-import com.example.ui.theme.CautionAmberContainer
+import com.example.ui.theme.AccentBlue
+import com.example.ui.theme.CarbonElevated
+import com.example.ui.theme.CarbonSurface
 import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.RadarEmerald
-import com.example.ui.theme.RadarEmeraldContainer
-import com.example.ui.theme.SignalCyan
-import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.SurfaceHigh
+import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.OnLiveEmerald
+import com.example.ui.theme.PausedAmber
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextOnAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -68,7 +66,7 @@ fun SetupChecklistSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = SurfaceElevated,
+        containerColor = CarbonElevated,
         contentColor = TextPrimary
     ) {
         Column(
@@ -89,45 +87,52 @@ fun SetupChecklistSheet(
                 color = TextSecondary
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
-
-            ChecklistRow(
-                icon = Icons.Default.MyLocation,
-                title = stringResource(R.string.setup_location_title),
-                description = stringResource(R.string.setup_location_desc),
-                isDone = readiness.hasLocationPermission,
-                actionLabel = stringResource(R.string.action_grant_permission),
-                onAction = onRequestLocation,
-                testTag = "setup_grant_location"
-            )
-
-            ChecklistRow(
-                icon = Icons.Default.DeveloperMode,
-                title = stringResource(R.string.setup_mock_title),
-                description = stringResource(R.string.setup_mock_desc),
-                isDone = readiness.isMockLocationAppSelected,
-                actionLabel = stringResource(R.string.action_open),
-                onAction = onOpenDeveloperOptions,
-                testTag = "setup_open_dev_options"
-            )
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            CarbonGroupSurface(cornerRadius = 18.dp) {
                 ChecklistRow(
-                    icon = Icons.Default.Notifications,
-                    title = stringResource(R.string.setup_notif_title),
-                    description = stringResource(R.string.setup_notif_desc),
-                    isDone = readiness.hasNotificationPermission,
+                    icon = Icons.Default.MyLocation,
+                    title = stringResource(R.string.setup_location_title),
+                    description = stringResource(R.string.setup_location_desc),
+                    isDone = readiness.hasLocationPermission,
                     actionLabel = stringResource(R.string.action_grant_permission),
-                    onAction = onRequestNotification,
-                    testTag = "setup_grant_notification"
+                    onAction = onRequestLocation,
+                    testTag = "setup_grant_location"
                 )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    thickness = 0.5.dp,
+                    color = HairlineBorder
+                )
+                ChecklistRow(
+                    icon = Icons.Default.DeveloperMode,
+                    title = stringResource(R.string.setup_mock_title),
+                    description = stringResource(R.string.setup_mock_desc),
+                    isDone = readiness.isMockLocationAppSelected,
+                    actionLabel = stringResource(R.string.action_open),
+                    onAction = onOpenDeveloperOptions,
+                    testTag = "setup_open_dev_options"
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = HairlineBorder
+                    )
+                    ChecklistRow(
+                        icon = Icons.Default.Notifications,
+                        title = stringResource(R.string.setup_notif_title),
+                        description = stringResource(R.string.setup_notif_desc),
+                        isDone = readiness.hasNotificationPermission,
+                        actionLabel = stringResource(R.string.action_grant_permission),
+                        onAction = onRequestNotification,
+                        testTag = "setup_grant_notification"
+                    )
+                }
             }
 
-            // Compatibility info banner
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = SurfaceHigh,
-                border = BorderStroke(1.dp, HairlineBorder)
+                color = CarbonSurface,
+                border = BorderStroke(0.5.dp, HairlineBorder)
             ) {
                 Row(
                     modifier = Modifier
@@ -139,7 +144,7 @@ fun SetupChecklistSheet(
                     Icon(
                         imageVector = Icons.Default.Info,
                         contentDescription = null,
-                        tint = SignalCyan,
+                        tint = TextMuted,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
@@ -149,8 +154,6 @@ fun SetupChecklistSheet(
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.height(4.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -163,7 +166,7 @@ fun SetupChecklistSheet(
                         .height(48.dp)
                         .testTag("setup_refresh_button"),
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, HairlineBorder)
+                    border = BorderStroke(0.5.dp, HairlineBorder)
                 ) {
                     Text(stringResource(R.string.action_recheck), color = TextPrimary)
                 }
@@ -175,8 +178,8 @@ fun SetupChecklistSheet(
                         .testTag("setup_done_button"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (readiness.isReadyToSpoof) RadarEmerald else SignalCyan,
-                        contentColor = TextOnAccent
+                        containerColor = if (readiness.isReadyToSpoof) LiveEmerald else AccentBlue,
+                        contentColor = if (readiness.isReadyToSpoof) OnLiveEmerald else TextOnAccent
                     )
                 ) {
                     Text(
@@ -199,77 +202,58 @@ private fun ChecklistRow(
     onAction: () -> Unit,
     testTag: String
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (isDone) RadarEmeraldContainer.copy(alpha = 0.45f) else CautionAmberContainer.copy(alpha = 0.32f),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isDone) RadarEmerald.copy(alpha = 0.45f) else CautionAmber.copy(alpha = 0.45f)
-        )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(
-                        color = (if (isDone) RadarEmerald else CautionAmber).copy(alpha = 0.16f),
-                        shape = CircleShape
-                    ),
-                contentAlignment = Alignment.Center
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (isDone) LiveEmerald else PausedAmber,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (isDone) RadarEmerald else CautionAmber,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary
-                    )
-                    Icon(
-                        imageVector = if (isDone) Icons.Default.CheckCircle else Icons.Default.Warning,
-                        contentDescription = stringResource(
-                            if (isDone) R.string.setup_status_ready else R.string.setup_status_pending
-                        ),
-                        tint = if (isDone) RadarEmerald else CautionAmber,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
                 Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary
+                )
+                Icon(
+                    imageVector = if (isDone) Icons.Default.CheckCircle else Icons.Default.Warning,
+                    contentDescription = stringResource(
+                        if (isDone) R.string.setup_status_ready else R.string.setup_status_pending
+                    ),
+                    tint = if (isDone) LiveEmerald else PausedAmber,
+                    modifier = Modifier.size(15.dp)
                 )
             }
-            if (!isDone) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Button(
-                    onClick = onAction,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SignalCyan,
-                        contentColor = TextOnAccent
-                    ),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag(testTag)
-                ) {
-                    Text(actionLabel, style = MaterialTheme.typography.labelLarge)
-                }
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+        }
+        if (!isDone) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+                onClick = onAction,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AccentBlue,
+                    contentColor = TextOnAccent
+                ),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag(testTag)
+            ) {
+                Text(actionLabel, style = MaterialTheme.typography.labelLarge)
             }
         }
     }

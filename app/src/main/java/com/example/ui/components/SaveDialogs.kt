@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -29,12 +30,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.LocationCategory
+import com.example.ui.theme.AccentBlue
+import com.example.ui.theme.AccentBlueContainer
+import com.example.ui.theme.CarbonElevated
 import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.MonoTelemetryMedium
-import com.example.ui.theme.RadarEmerald
-import com.example.ui.theme.SignalCyan
-import com.example.ui.theme.SignalCyanContainer
-import com.example.ui.theme.SurfaceElevated
+import com.example.ui.theme.TelemetryMedium
 import com.example.ui.theme.TextOnAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -58,7 +58,7 @@ fun SaveLocationDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceElevated,
+        containerColor = CarbonElevated,
         title = {
             Text(dialogTitle, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
         },
@@ -66,8 +66,8 @@ fun SaveLocationDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = GeoMath.formatCoord(latitude, longitude, 5),
-                    style = MonoTelemetryMedium,
-                    color = SignalCyan
+                    style = TelemetryMedium,
+                    color = TextSecondary
                 )
                 OutlinedTextField(
                     value = name,
@@ -78,9 +78,9 @@ fun SaveLocationDialog(
                         .fillMaxWidth()
                         .testTag("save_location_name_input"),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = SignalCyan,
+                        focusedBorderColor = AccentBlue,
                         unfocusedBorderColor = HairlineBorder,
-                        focusedLabelColor = SignalCyan,
+                        focusedLabelColor = AccentBlue,
                         unfocusedLabelColor = TextSecondary
                     )
                 )
@@ -106,9 +106,9 @@ fun SaveLocationDialog(
                         .fillMaxWidth()
                         .testTag("save_location_altitude_input"),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = SignalCyan,
+                        focusedBorderColor = AccentBlue,
                         unfocusedBorderColor = HairlineBorder,
-                        focusedLabelColor = SignalCyan,
+                        focusedLabelColor = AccentBlue,
                         unfocusedLabelColor = TextSecondary
                     )
                 )
@@ -122,8 +122,8 @@ fun SaveLocationDialog(
                             onClick = { selectedCategory = category },
                             label = { Text(category.label) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SignalCyanContainer,
-                                selectedLabelColor = SignalCyan
+                                selectedContainerColor = AccentBlueContainer,
+                                selectedLabelColor = AccentBlue
                             )
                         )
                     }
@@ -137,17 +137,17 @@ fun SaveLocationDialog(
                     onConfirm(name, selectedCategory, alt)
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = SignalCyan,
+                    containerColor = AccentBlue,
                     contentColor = TextOnAccent
                 ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.testTag("save_location_confirm_button")
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.height(48.dp).testTag("save_location_confirm_button")
             ) {
                 Text(stringResource(R.string.action_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
                 Text(stringResource(R.string.action_cancel), color = TextSecondary)
             }
         }
@@ -166,7 +166,7 @@ fun SaveRouteDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceElevated,
+        containerColor = CarbonElevated,
         title = {
             Text(stringResource(R.string.save_route_title), style = MaterialTheme.typography.titleLarge, color = TextPrimary)
         },
@@ -174,8 +174,8 @@ fun SaveRouteDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = "$waypointCount stops • ${GeoMath.formatDistance(distanceMeters)} • ETA ${GeoMath.formatEta(distanceMeters, speedKmh)}",
-                    style = MonoTelemetryMedium,
-                    color = RadarEmerald
+                    style = TelemetryMedium,
+                    color = TextSecondary
                 )
                 OutlinedTextField(
                     value = name,
@@ -186,9 +186,9 @@ fun SaveRouteDialog(
                         .fillMaxWidth()
                         .testTag("save_route_name_input"),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = SignalCyan,
+                        focusedBorderColor = AccentBlue,
                         unfocusedBorderColor = HairlineBorder,
-                        focusedLabelColor = SignalCyan,
+                        focusedLabelColor = AccentBlue,
                         unfocusedLabelColor = TextSecondary
                     )
                 )
@@ -198,17 +198,17 @@ fun SaveRouteDialog(
             Button(
                 onClick = { onConfirm(name) },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = RadarEmerald,
+                    containerColor = AccentBlue,
                     contentColor = TextOnAccent
                 ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.testTag("save_route_confirm_button")
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.height(48.dp).testTag("save_route_confirm_button")
             ) {
                 Text(stringResource(R.string.action_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
                 Text(stringResource(R.string.action_cancel), color = TextSecondary)
             }
         }

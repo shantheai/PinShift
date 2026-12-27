@@ -49,6 +49,10 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <receiver
+            android:name=".service.MockNotificationActionReceiver"
+            android:exported="false" />
+
     </application>
 
 </manifest>

@@ -7,6 +7,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
+import com.example.BuildConfig
 import com.example.PinShiftApp
 import com.example.R
 import com.example.data.model.LatLngPoint
@@ -603,6 +604,14 @@ class MockLocationService : Service() {
         }
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val status = MockSessionController.sessionState.value.status
+        if (status != SessionStatus.ACTIVE && status != SessionStatus.PAUSED) {
+            notificationController.cancel()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         isStopping.set(true)
         tickerJob?.cancel()
@@ -649,11 +658,11 @@ class MockLocationService : Service() {
         private const val DEFAULT_LNG = -73.9855
         private const val MAX_CONSECUTIVE_PUSH_FAILURES = 3
 
-        const val ACTION_START_STATIC = "com.example.action.START_STATIC"
-        const val ACTION_START_JOYSTICK = "com.example.action.START_JOYSTICK"
-        const val ACTION_START_ROUTE = "com.example.action.START_ROUTE"
-        const val ACTION_PAUSE_RESUME = "com.example.action.PAUSE_RESUME"
-        const val ACTION_STOP = "com.example.action.STOP"
+        const val ACTION_START_STATIC = "${BuildConfig.APPLICATION_ID}.action.START_STATIC"
+        const val ACTION_START_JOYSTICK = "${BuildConfig.APPLICATION_ID}.action.START_JOYSTICK"
+        const val ACTION_START_ROUTE = "${BuildConfig.APPLICATION_ID}.action.START_ROUTE"
+        const val ACTION_PAUSE_RESUME = "${BuildConfig.APPLICATION_ID}.action.PAUSE_RESUME"
+        const val ACTION_STOP = "${BuildConfig.APPLICATION_ID}.action.STOP"
 
         const val EXTRA_LAT = "extra_lat"
         const val EXTRA_LNG = "extra_lng"

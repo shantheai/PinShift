@@ -1,29 +1,30 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,6 +34,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -48,19 +50,33 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.service.MockSessionController
-import com.example.ui.theme.HairlineBorderBright
-import com.example.ui.theme.MonoTelemetrySmall
-import com.example.ui.theme.RadarEmerald
-import com.example.ui.theme.SignalCyan
-import com.example.ui.theme.SurfaceDarkTranslucent
-import com.example.ui.theme.SurfaceElevated
+import com.example.ui.theme.AccentBlue
+import com.example.ui.theme.CarbonElevated
+import com.example.ui.theme.GlassBackdrop
+import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.SpecularRim
+import com.example.ui.theme.TelemetrySmall
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.GeoMath
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
+
+private fun nearestCardinalBucket(headingDeg: Float, thresholdDeg: Float = 8f): Int? {
+    val norm = ((headingDeg % 360f) + 360f) % 360f
+    return when {
+        norm <= thresholdDeg || norm >= 360f - thresholdDeg -> 0
+        abs(norm - 90f) <= thresholdDeg -> 90
+        abs(norm - 180f) <= thresholdDeg -> 180
+        abs(norm - 270f) <= thresholdDeg -> 270
+        else -> null
+    }
+}
 
 @Composable
 fun VirtualJoystick(
@@ -73,42 +89,71 @@ fun VirtualJoystick(
     val intensity = liveSession.joystickIntensity
     val cruiseLocked = liveSession.cruiseLocked
 
-    var localKnobOffset by remember { mutableStateOf(Offset.Zero) }
+    var rawKnobOffset by remember { mutableStateOf(Offset.Zero) }
     var isDragging by remember { mutableStateOf(false) }
     var isCollapsed by remember { mutableStateOf(false) }
 
     val haptics = LocalHapticFeedback.current
     val cdJoystick = stringResource(R.string.cd_joystick)
     val latestHeadingDeg by rememberUpdatedState(headingDeg)
+    val latestCruiseLocked by rememberUpdatedState(cruiseLocked)
     val latestOnVectorChanged by rememberUpdatedState(onVectorChanged)
+
+    val animatedOffset by animateOffsetAsState(
+        targetValue = when {
+            isDragging -> rawKnobOffset
+            cruiseLocked && intensity > 0.05f -> rawKnobOffset
+            else -> Offset.Zero
+        },
+        animationSpec = if (isDragging) PinShiftMotion.follow() else PinShiftMotion.settle(),
+        label = "joystick_knob_offset"
+    )
+
+    val thumbColor by animateColorAsState(
+        targetValue = when {
+            cruiseLocked -> LiveEmerald
+            isDragging -> AccentBlue
+            else -> CarbonElevated
+        },
+        animationSpec = PinShiftMotion.soft(),
+        label = "joystick_thumb_color"
+    )
+
+    val padRimColor by animateColorAsState(
+        targetValue = when {
+            cruiseLocked -> LiveEmerald.copy(alpha = 0.55f)
+            isDragging -> AccentBlue.copy(alpha = 0.55f)
+            else -> SpecularRim
+        },
+        animationSpec = PinShiftMotion.soft(),
+        label = "joystick_rim_color"
+    )
 
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Heading + Cruise lock + Collapse pill row
+        // Heading + Cruise lock + Collapse frosted controls
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Surface(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onToggleCruise()
-                },
-                shape = RoundedCornerShape(50),
-                color = if (cruiseLocked) RadarEmerald.copy(alpha = 0.2f) else SurfaceDarkTranslucent,
+            GlassHudSurface(
+                cornerRadius = 24.dp,
+                accentBorderColor = if (cruiseLocked) LiveEmerald else null,
                 modifier = Modifier
-                    .border(
-                        width = 1.dp,
-                        color = if (cruiseLocked) RadarEmerald else HairlineBorderBright,
-                        shape = RoundedCornerShape(50)
-                    )
+                    .height(48.dp)
+                    .clickable {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onToggleCruise()
+                    }
                     .testTag("joystick_cruise_toggle")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -117,7 +162,7 @@ fun VirtualJoystick(
                         contentDescription = stringResource(
                             if (cruiseLocked) R.string.cruise_locked else R.string.cruise_unlocked
                         ),
-                        tint = if (cruiseLocked) RadarEmerald else TextSecondary,
+                        tint = if (cruiseLocked) LiveEmerald else TextSecondary,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
@@ -126,109 +171,105 @@ fun VirtualJoystick(
                         } else {
                             stringResource(R.string.cruise_label)
                         },
-                        style = MonoTelemetrySmall,
-                        color = if (cruiseLocked) RadarEmerald else TextPrimary
+                        style = TelemetrySmall,
+                        color = if (cruiseLocked) LiveEmerald else TextPrimary
                     )
                 }
             }
 
-            Surface(
-                onClick = { isCollapsed = !isCollapsed },
-                shape = CircleShape,
-                color = SurfaceDarkTranslucent,
+            GlassHudSurface(
+                cornerRadius = 24.dp,
                 modifier = Modifier
-                    .size(36.dp)
-                    .border(1.dp, HairlineBorderBright, CircleShape)
+                    .size(48.dp)
+                    .clickable { isCollapsed = !isCollapsed }
                     .testTag("joystick_collapse_toggle")
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (isCollapsed) Icons.Default.Gamepad else Icons.Default.UnfoldLess,
-                        contentDescription = stringResource(
-                            if (isCollapsed) R.string.action_show_joystick else R.string.action_hide_joystick
-                        ),
-                        tint = if (isCollapsed) SignalCyan else TextSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                Icon(
+                    imageVector = if (isCollapsed) Icons.Default.Gamepad else Icons.Default.UnfoldLess,
+                    contentDescription = stringResource(
+                        if (isCollapsed) R.string.action_show_joystick else R.string.action_hide_joystick
+                    ),
+                    tint = if (isCollapsed) AccentBlue else TextSecondary,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(20.dp)
+                )
             }
         }
 
-        // Tactile radar thumbstick
+        // 140dp frosted glass thumbpad with 38dp crisp thumb cap
         AnimatedVisibility(
             visible = !isCollapsed,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = fadeIn(PinShiftMotion.soft()),
+            exit = fadeOut(PinShiftMotion.soft())
         ) {
             Box(
                 modifier = Modifier
-                    .size(144.dp)
-                    .background(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                SurfaceElevated.copy(alpha = 0.90f),
-                                SurfaceDarkTranslucent
-                            )
-                        ),
-                        shape = CircleShape
-                    )
+                    .size(140.dp)
+                    .clip(CircleShape)
+                    .background(GlassBackdrop)
                     .border(
-                        width = 1.5.dp,
-                        color = when {
-                            isDragging || intensity > 0.08f -> RadarEmerald.copy(alpha = 0.7f)
-                            else -> HairlineBorderBright
-                        },
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(padRimColor, HairlineBorder)
+                        ),
                         shape = CircleShape
                     )
                     .semantics { contentDescription = cdJoystick }
                     .testTag("virtual_joystick")
-                    .pointerInput(cruiseLocked) {
+                    .pointerInput(Unit) {
                         val center = Offset(size.width / 2f, size.height / 2f)
                         val maxRadius = size.width * 0.34f
                         var lastHeading = latestHeadingDeg
+                        var lastCardinal: Int? = null
+
+                        fun applyPosition(pos: Offset) {
+                            val dx = pos.x - center.x
+                            val dy = pos.y - center.y
+                            val dist = hypot(dx, dy)
+                            val clampedDist = dist.coerceAtMost(maxRadius)
+                            val angleRad = atan2(dy.toDouble(), dx.toDouble())
+                            rawKnobOffset = Offset(
+                                (cos(angleRad) * clampedDist).toFloat(),
+                                (sin(angleRad) * clampedDist).toFloat()
+                            )
+                            val heading = ((Math.toDegrees(atan2(dx.toDouble(), (-dy).toDouble())) + 360.0) % 360.0).toFloat()
+                            val newIntensity = (clampedDist / maxRadius).coerceIn(0f, 1f)
+                            if (newIntensity > 0.15f) {
+                                val cardinal = nearestCardinalBucket(heading)
+                                if (cardinal != null && cardinal != lastCardinal) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                lastCardinal = cardinal
+                            } else {
+                                lastCardinal = null
+                            }
+                            lastHeading = heading
+                            latestOnVectorChanged(heading, newIntensity)
+                        }
+
                         detectDragGestures(
                             onDragStart = { start ->
                                 isDragging = true
-                                val dx = start.x - center.x
-                                val dy = start.y - center.y
-                                val dist = hypot(dx, dy)
-                                val clampedDist = dist.coerceAtMost(maxRadius)
-                                val angleRad = atan2(dy.toDouble(), dx.toDouble())
-                                localKnobOffset = Offset(
-                                    (cos(angleRad) * clampedDist).toFloat(),
-                                    (sin(angleRad) * clampedDist).toFloat()
-                                )
-                                val heading = ((Math.toDegrees(atan2(dx.toDouble(), (-dy).toDouble())) + 360.0) % 360.0).toFloat()
-                                lastHeading = heading
-                                latestOnVectorChanged(heading, (clampedDist / maxRadius).coerceIn(0f, 1f))
+                                applyPosition(start)
                             },
                             onDrag = { change, _ ->
                                 change.consume()
-                                val dx = change.position.x - center.x
-                                val dy = change.position.y - center.y
-                                val dist = hypot(dx, dy)
-                                val clampedDist = dist.coerceAtMost(maxRadius)
-                                val angleRad = atan2(dy.toDouble(), dx.toDouble())
-                                localKnobOffset = Offset(
-                                    (cos(angleRad) * clampedDist).toFloat(),
-                                    (sin(angleRad) * clampedDist).toFloat()
-                                )
-                                // Bearing: 0 deg = North (-Y), 90 deg = East (+X)
-                                val heading = ((Math.toDegrees(atan2(dx.toDouble(), (-dy).toDouble())) + 360.0) % 360.0).toFloat()
-                                lastHeading = heading
-                                latestOnVectorChanged(heading, (clampedDist / maxRadius).coerceIn(0f, 1f))
+                                applyPosition(change.position)
                             },
                             onDragEnd = {
                                 isDragging = false
-                                if (!cruiseLocked) {
-                                    localKnobOffset = Offset.Zero
+                                lastCardinal = null
+                                if (!latestCruiseLocked) {
+                                    rawKnobOffset = Offset.Zero
                                     latestOnVectorChanged(lastHeading, 0f)
                                 }
                             },
                             onDragCancel = {
                                 isDragging = false
-                                if (!cruiseLocked) {
-                                    localKnobOffset = Offset.Zero
+                                lastCardinal = null
+                                if (!latestCruiseLocked) {
+                                    rawKnobOffset = Offset.Zero
                                     latestOnVectorChanged(lastHeading, 0f)
                                 }
                             }
@@ -238,66 +279,75 @@ fun VirtualJoystick(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val center = Offset(size.width / 2f, size.height / 2f)
                     val maxRadius = size.width * 0.34f
-                    val effectiveOffset = if (isDragging) {
-                        localKnobOffset
-                    } else if (cruiseLocked && intensity > 0.05f) {
+                    val displayOffset = if (!isDragging && cruiseLocked && intensity > 0.05f) {
                         val rad = Math.toRadians(headingDeg.toDouble())
                         Offset(
                             (sin(rad) * maxRadius * intensity).toFloat(),
                             (-cos(rad) * maxRadius * intensity).toFloat()
                         )
                     } else {
-                        Offset.Zero
+                        animatedOffset
                     }
 
-                    // Crosshair grid lines
-                    val gridColor = Color.White.copy(alpha = 0.14f)
-                    drawLine(gridColor, Offset(center.x, 18.dp.toPx()), Offset(center.x, size.height - 18.dp.toPx()), 1.5f)
-                    drawLine(gridColor, Offset(18.dp.toPx(), center.y), Offset(size.width - 18.dp.toPx(), center.y), 1.5f)
+                    // Subtle cardinal tick marks (0°, 90°, 180°, 270°)
+                    val tickOuter = (size.width / 2f) - 6.dp.toPx()
+                    val tickInner = tickOuter - 5.dp.toPx()
+                    val tickColor = Color.White.copy(alpha = 0.22f)
+                    drawLine(tickColor, Offset(center.x, center.y - tickOuter), Offset(center.x, center.y - tickInner), 1.5f)
+                    drawLine(tickColor, Offset(center.x, center.y + tickInner), Offset(center.x, center.y + tickOuter), 1.5f)
+                    drawLine(tickColor, Offset(center.x - tickOuter, center.y), Offset(center.x - tickInner, center.y), 1.5f)
+                    drawLine(tickColor, Offset(center.x + tickInner, center.y), Offset(center.x + tickOuter, center.y), 1.5f)
 
-                    // Inner ring
+                    // Subtle travel ring
                     drawCircle(
-                        color = Color.White.copy(alpha = 0.10f),
-                        radius = maxRadius * 0.6f,
+                        color = HairlineBorder,
+                        radius = maxRadius,
                         center = center,
-                        style = Stroke(width = 1.5f)
+                        style = Stroke(width = 1.dp.toPx())
                     )
 
-                    // Vector tether line
-                    if (effectiveOffset.getDistance() > 4f) {
+                    // Hairline direction vector
+                    if (displayOffset.getDistance() > 4f) {
                         drawLine(
-                            color = RadarEmerald.copy(alpha = 0.7f),
+                            color = (if (cruiseLocked) LiveEmerald else AccentBlue).copy(alpha = 0.65f),
                             start = center,
-                            end = center + effectiveOffset,
-                            strokeWidth = 5f
+                            end = center + displayOffset,
+                            strokeWidth = 2.dp.toPx()
                         )
                     }
 
-                    // Floating knob
-                    val knobCenter = center + effectiveOffset
-                    val active = isDragging || (cruiseLocked && intensity > 0.05f)
+                    // Crisp 38dp thumb cap
+                    val knobCenter = center + displayOffset
+                    val thumbRadius = 19.dp.toPx()
                     drawCircle(
-                        color = (if (active) RadarEmerald else SignalCyan).copy(alpha = 0.25f),
-                        radius = 28.dp.toPx(),
+                        color = thumbColor,
+                        radius = thumbRadius,
                         center = knobCenter
                     )
                     drawCircle(
-                        color = if (active) RadarEmerald else SignalCyan,
-                        radius = 20.dp.toPx(),
-                        center = knobCenter
+                        color = if (isDragging || cruiseLocked) {
+                            Color.White.copy(alpha = 0.35f)
+                        } else {
+                            SpecularRim
+                        },
+                        radius = thumbRadius,
+                        center = knobCenter,
+                        style = Stroke(width = 1.dp.toPx())
                     )
                     drawCircle(
-                        color = Color(0xFF06151C),
-                        radius = 8.dp.toPx(),
+                        color = if (isDragging || cruiseLocked) Color.White else TextMuted,
+                        radius = 4.dp.toPx(),
                         center = knobCenter
                     )
                 }
 
-                // Cardinal direction labels
-                Text("N", style = MaterialTheme.typography.labelSmall, color = SignalCyan, modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp))
-                Text("S", style = MaterialTheme.typography.labelSmall, color = TextSecondary, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
-                Text("W", style = MaterialTheme.typography.labelSmall, color = TextSecondary, modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
-                Text("E", style = MaterialTheme.typography.labelSmall, color = TextSecondary, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
+                // Minimal cardinal labels (12sp minimum)
+                Text(
+                    "N",
+                    style = TelemetrySmall,
+                    color = if (cruiseLocked) LiveEmerald else TextPrimary,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
+                )
             }
         }
     }

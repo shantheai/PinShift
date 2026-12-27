@@ -1,7 +1,7 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,23 +19,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -50,17 +46,16 @@ import com.example.R
 import com.example.data.model.SavedRoute
 import com.example.ui.MainUiState
 import com.example.ui.MainViewModel
-import com.example.ui.theme.AlertCoral
+import com.example.ui.components.CarbonGroupSurface
+import com.example.ui.theme.AccentBlue
+import com.example.ui.theme.CarbonCanvas
 import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.MonoTelemetrySmall
-import com.example.ui.theme.RadarEmerald
-import com.example.ui.theme.SignalCyan
-import com.example.ui.theme.SignalCyanContainer
-import com.example.ui.theme.SurfaceElevated
+import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.TelemetrySmall
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextOnAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VoidBlack
 import com.example.util.GeoMath
 
 @Composable
@@ -74,22 +69,23 @@ fun RoutesScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(VoidBlack)
+            .background(CarbonCanvas)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 680.dp)
+                .widthIn(max = 640.dp)
                 .align(Alignment.TopCenter)
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = 16.dp)
         ) {
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = stringResource(R.string.title_routes),
                 style = MaterialTheme.typography.headlineMedium,
                 color = TextPrimary
             )
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = stringResource(R.string.routes_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
@@ -101,23 +97,16 @@ fun RoutesScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 64.dp, horizontal = 24.dp),
+                        .padding(vertical = 72.dp, horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .background(SurfaceElevated, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AltRoute,
-                            contentDescription = null,
-                            tint = SignalCyan,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.AltRoute,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(32.dp)
+                    )
                     Text(
                         text = stringResource(R.string.empty_routes_title),
                         style = MaterialTheme.typography.titleMedium,
@@ -135,7 +124,7 @@ fun RoutesScreen(
                         onClick = viewModel::startNewRouteDraft,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = SignalCyan,
+                            containerColor = AccentBlue,
                             contentColor = TextOnAccent
                         ),
                         modifier = Modifier
@@ -148,17 +137,25 @@ fun RoutesScreen(
                     }
                 }
             } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 96.dp)
-                ) {
-                    items(state.savedRoutes, key = { it.id }) { route ->
-                        RouteCard(
-                            route = route,
-                            onPreview = { viewModel.loadRouteOntoMap(context, route, autoStart = false) },
-                            onLaunch = { viewModel.loadRouteOntoMap(context, route, autoStart = true) },
-                            onDelete = { viewModel.deleteRoute(route) }
-                        )
+                LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
+                    item(key = "routes_group") {
+                        CarbonGroupSurface {
+                            state.savedRoutes.forEachIndexed { index, route ->
+                                RouteRow(
+                                    route = route,
+                                    onPreview = { viewModel.loadRouteOntoMap(context, route, autoStart = false) },
+                                    onLaunch = { viewModel.loadRouteOntoMap(context, route, autoStart = true) },
+                                    onDelete = { viewModel.deleteRoute(route) }
+                                )
+                                if (index < state.savedRoutes.lastIndex) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 52.dp),
+                                        thickness = 0.5.dp,
+                                        color = HairlineBorder
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -166,8 +163,9 @@ fun RoutesScreen(
 
         ExtendedFloatingActionButton(
             onClick = viewModel::startNewRouteDraft,
-            containerColor = SignalCyan,
+            containerColor = AccentBlue,
             contentColor = TextOnAccent,
+            shape = RoundedCornerShape(16.dp),
             icon = { Icon(Icons.Default.Add, contentDescription = null) },
             text = { Text(stringResource(R.string.action_new_route)) },
             modifier = Modifier
@@ -179,114 +177,58 @@ fun RoutesScreen(
 }
 
 @Composable
-private fun RouteCard(
+private fun RouteRow(
     route: SavedRoute,
     onPreview: () -> Unit,
     onLaunch: () -> Unit,
     onDelete: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = SurfaceElevated,
-        border = BorderStroke(1.dp, HairlineBorder),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("route_item_card")
+            .clickable(onClick = onPreview)
+            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
+            .testTag("route_item_card"),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .background(SignalCyanContainer, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AltRoute,
-                        contentDescription = null,
-                        tint = SignalCyan,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = route.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = stringResource(
-                            R.string.route_card_stats,
-                            route.waypoints.size,
-                            GeoMath.formatDistance(route.totalDistanceMeters),
-                            route.speedKmh.toInt()
-                        ),
-                        style = MonoTelemetrySmall,
-                        color = SignalCyan
-                    )
-                    Text(
-                        text = stringResource(
-                            R.string.route_card_meta,
-                            route.loopMode.label,
-                            GeoMath.formatEta(route.totalDistanceMeters, route.speedKmh)
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                }
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = stringResource(R.string.action_delete),
-                        tint = AlertCoral,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onPreview,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, HairlineBorder),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Icon(Icons.Default.Map, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_load_on_map), color = TextPrimary)
-                }
-                Button(
-                    onClick = onLaunch,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = RadarEmerald,
-                        contentColor = TextOnAccent
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_start_live))
-                }
-            }
+        Icon(
+            imageVector = Icons.Default.AltRoute,
+            contentDescription = null,
+            tint = TextSecondary,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = route.name,
+                style = MaterialTheme.typography.bodyLarge,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${stringResource(R.string.route_card_stats, route.waypoints.size, GeoMath.formatDistance(route.totalDistanceMeters), route.speedKmh.toInt())} • ${route.loopMode.label}",
+                style = TelemetrySmall,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(onClick = onLaunch, modifier = Modifier.size(48.dp)) {
+            Icon(
+                imageVector = Icons.Default.PlayArrow,
+                contentDescription = stringResource(R.string.action_start_live),
+                tint = LiveEmerald,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+            Icon(
+                imageVector = Icons.Default.Delete,
+                contentDescription = stringResource(R.string.action_delete),
+                tint = TextMuted,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }

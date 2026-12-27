@@ -61,19 +61,19 @@ class MockNotificationController(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val pauseResumeIntent = PendingIntent.getService(
+        val pauseResumeIntent = PendingIntent.getBroadcast(
             context,
             1,
-            Intent(context, MockLocationService::class.java).apply {
+            Intent(context, MockNotificationActionReceiver::class.java).apply {
                 action = MockLocationService.ACTION_PAUSE_RESUME
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val stopIntent = PendingIntent.getService(
+        val stopIntent = PendingIntent.getBroadcast(
             context,
             2,
-            Intent(context, MockLocationService::class.java).apply {
+            Intent(context, MockNotificationActionReceiver::class.java).apply {
                 action = MockLocationService.ACTION_STOP
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

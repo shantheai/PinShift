@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,14 +24,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DeveloperMode
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -48,23 +48,27 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.MapTileStyle
+import com.example.data.model.SimulationMode
+import com.example.service.MockSessionController
 import com.example.service.SetupChecker
 import com.example.ui.MainUiState
 import com.example.ui.MainViewModel
-import com.example.ui.theme.CautionAmber
+import com.example.ui.components.CarbonGroupSurface
+import com.example.ui.theme.AccentBlue
+import com.example.ui.theme.AccentBlueContainer
+import com.example.ui.theme.CarbonCanvas
+import com.example.ui.theme.CarbonHigh
 import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.MonoTelemetryMedium
-import com.example.ui.theme.RadarEmerald
-import com.example.ui.theme.SignalCyan
-import com.example.ui.theme.SignalCyanContainer
-import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.SurfaceHigh
+import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.PausedAmber
+import com.example.ui.theme.TelemetryMedium
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextOnAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VoidBlack
 import com.example.util.GeoMath
 import com.example.util.SimulationLimits
+import kotlin.math.round
 
 @Composable
 fun SettingsScreen(
@@ -80,129 +84,126 @@ fun SettingsScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(VoidBlack)
+            .background(CarbonCanvas)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 680.dp)
+                .widthIn(max = 640.dp)
                 .align(Alignment.TopCenter)
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 16.dp)
         ) {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = stringResource(R.string.title_settings),
                 style = MaterialTheme.typography.headlineMedium,
                 color = TextPrimary
             )
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // System Mock Setup Card
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = SurfaceElevated,
-                border = BorderStroke(
-                    1.dp,
-                    if (readiness.isReadyToSpoof) RadarEmerald.copy(alpha = 0.45f) else CautionAmber.copy(alpha = 0.5f)
-                )
-            ) {
-                Column(
+            // Section: Setup
+            SectionHeader(stringResource(R.string.settings_section_setup))
+            CarbonGroupSurface {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .clickable { viewModel.setSetupSheetVisible(true) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .testTag("settings_open_checklist"),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (readiness.isReadyToSpoof) Icons.Default.CheckCircle else Icons.Default.Warning,
-                            contentDescription = null,
-                            tint = if (readiness.isReadyToSpoof) RadarEmerald else CautionAmber,
-                            modifier = Modifier.size(22.dp)
-                        )
+                    Icon(
+                        imageVector = if (readiness.isReadyToSpoof) Icons.Default.CheckCircle else Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = if (readiness.isReadyToSpoof) LiveEmerald else PausedAmber,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(
                                 if (readiness.isReadyToSpoof) R.string.settings_mock_ready
                                 else R.string.settings_mock_incomplete
                             ),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.bodyLarge,
                             color = TextPrimary
                         )
+                        Text(
+                            text = stringResource(
+                                if (readiness.isReadyToSpoof) R.string.settings_mock_ready_desc
+                                else R.string.settings_mock_incomplete_desc
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
                     }
-                    Text(
-                        text = stringResource(
-                            if (readiness.isReadyToSpoof) R.string.settings_mock_ready_desc
-                            else R.string.settings_mock_incomplete_desc
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { viewModel.setSetupSheetVisible(true) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = SignalCyan,
-                                contentColor = TextOnAccent
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("settings_open_checklist")
-                        ) {
-                            Text(stringResource(R.string.action_checklist))
-                        }
-                        Button(
-                            onClick = { SetupChecker.openDeveloperOptions(context) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = SurfaceHigh,
-                                contentColor = TextPrimary
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("settings_open_dev_options")
-                        ) {
-                            Icon(Icons.Default.DeveloperMode, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.action_open_dev_options))
-                        }
-                    }
                 }
-            }
 
-            // Silent Notification Panel Card
-            SettingsCard(title = stringResource(R.string.settings_notif_card_title)) {
+                GroupDivider()
+
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { SetupChecker.openDeveloperOptions(context) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .testTag("settings_open_dev_options"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeveloperMode,
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Text(
+                        text = stringResource(R.string.action_open_dev_options),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                GroupDivider()
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Default.Notifications,
                         contentDescription = null,
-                        tint = if (readiness.hasNotificationPermission) RadarEmerald else CautionAmber,
-                        modifier = Modifier.size(22.dp)
+                        tint = if (readiness.hasNotificationPermission) TextSecondary else PausedAmber,
+                        modifier = Modifier.size(20.dp)
                     )
+                    Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_notif_card_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = TextPrimary
+                        )
                         Text(
                             text = stringResource(
                                 if (readiness.hasNotificationPermission) R.string.settings_notif_enabled
                                 else R.string.settings_notif_disabled
                             ),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_notif_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -210,9 +211,9 @@ fun SettingsScreen(
                     if (!readiness.hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         Button(
                             onClick = onRequestNotifications,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = SignalCyan,
+                                containerColor = AccentBlue,
                                 contentColor = TextOnAccent
                             ),
                             modifier = Modifier
@@ -225,75 +226,65 @@ fun SettingsScreen(
                 }
             }
 
-            // Map Style Card
-            SettingsCard(title = stringResource(R.string.settings_map_appearance)) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(modifier = Modifier.height(22.dp))
+
+            // Section: Map
+            SectionHeader(stringResource(R.string.settings_section_map))
+            CarbonGroupSurface {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     MapTileStyle.entries.chunked(2).forEach { rowStyles ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             rowStyles.forEach { style ->
-                                FilterChip(
-                                    selected = settings.mapStyle == style,
+                                val selected = settings.mapStyle == style
+                                Surface(
                                     onClick = { viewModel.updateSettings { it.copy(mapStyle = style) } },
-                                    label = { Text(style.label, maxLines = 1) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = SignalCyanContainer,
-                                        selectedLabelColor = SignalCyan
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) AccentBlueContainer else CarbonCanvas,
+                                    border = BorderStroke(
+                                        width = 0.5.dp,
+                                        color = if (selected) AccentBlue.copy(alpha = 0.5f) else HairlineBorder
                                     ),
-                                    modifier = Modifier.weight(1f)
-                                )
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = style.label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (selected) AccentBlue else TextSecondary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Privacy & Geocoding Card (SEC-01)
-            SettingsCard(title = stringResource(R.string.settings_privacy_geocoding)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_reverse_geocode_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = TextPrimary
-                        )
-                        Text(
-                            stringResource(R.string.settings_reverse_geocode_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
-                    }
-                    Switch(
-                        checked = settings.enableReverseGeocoding,
-                        onCheckedChange = { checked ->
-                            viewModel.updateSettings { it.copy(enableReverseGeocoding = checked) }
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = TextOnAccent,
-                            checkedTrackColor = RadarEmerald
-                        ),
-                        modifier = Modifier.testTag("settings_reverse_geocode_switch")
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.height(22.dp))
 
-            // Natural GPS Drift Card
-            SettingsCard(title = stringResource(R.string.settings_signal_realism)) {
+            // Section: GPS behavior
+            SectionHeader(stringResource(R.string.settings_signal_realism))
+            CarbonGroupSurface {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
                             stringResource(R.string.settings_natural_drift_title),
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.bodyLarge,
                             color = TextPrimary
                         )
                         Text(
@@ -309,13 +300,16 @@ fun SettingsScreen(
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = TextOnAccent,
-                            checkedTrackColor = RadarEmerald
+                            checkedTrackColor = AccentBlue,
+                            uncheckedTrackColor = CarbonHigh,
+                            uncheckedBorderColor = HairlineBorder
                         ),
                         modifier = Modifier.testTag("settings_drift_switch")
                     )
                 }
 
                 if (settings.enableDrift) {
+                    GroupDivider()
                     SliderSettingRow(
                         label = stringResource(R.string.settings_drift_radius),
                         valueText = "${GeoMath.formatDecimal(settings.driftRadiusMeters.toDouble(), 1)} m",
@@ -327,6 +321,7 @@ fun SettingsScreen(
                     )
                 }
 
+                GroupDivider()
                 SliderSettingRow(
                     label = stringResource(R.string.settings_update_interval),
                     valueText = "${settings.updateIntervalMs} ms",
@@ -335,11 +330,12 @@ fun SettingsScreen(
                     steps = 7,
                     onChange = { valMs ->
                         viewModel.updateSettings {
-                            it.copy(updateIntervalMs = kotlin.math.round(valMs / 250f).toLong() * 250L)
+                            it.copy(updateIntervalMs = round(valMs / 250f).toLong() * 250L)
                         }
                     }
                 )
 
+                GroupDivider()
                 SliderSettingRow(
                     label = stringResource(R.string.settings_reported_accuracy),
                     valueText = "±${GeoMath.formatDecimal(settings.accuracyMeters.toDouble(), 1)} m",
@@ -350,6 +346,7 @@ fun SettingsScreen(
                     }
                 )
 
+                GroupDivider()
                 SliderSettingRow(
                     label = stringResource(R.string.settings_altitude_override),
                     valueText = "${settings.altitudeMeters.toInt()} m",
@@ -359,10 +356,8 @@ fun SettingsScreen(
                         viewModel.updateSettings { it.copy(altitudeMeters = valAlt.toDouble()) }
                     }
                 )
-            }
 
-            // Default Speed Card
-            SettingsCard(title = stringResource(R.string.settings_movement_defaults)) {
+                GroupDivider()
                 SliderSettingRow(
                     label = stringResource(R.string.settings_default_joystick_speed),
                     valueText = "${settings.defaultSpeedKmh.toInt()} km/h",
@@ -370,65 +365,75 @@ fun SettingsScreen(
                     range = SimulationLimits.MIN_SPEED_KMH..SimulationLimits.MAX_SPEED_KMH,
                     onChange = { valSpd ->
                         viewModel.updateSettings { it.copy(defaultSpeedKmh = valSpd) }
-                        if (com.example.service.MockSessionController.sessionState.value.mode !=
-                            com.example.data.model.SimulationMode.ROUTE
-                        ) {
+                        if (MockSessionController.sessionState.value.mode != SimulationMode.ROUTE) {
                             viewModel.updateJoystickSpeed(valSpd)
                         }
                     }
                 )
             }
 
-            // Transparency Note
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = SurfaceElevated,
-                border = BorderStroke(1.dp, HairlineBorder)
-            ) {
+            Spacer(modifier = Modifier.height(22.dp))
+
+            // Section: Privacy
+            SectionHeader(stringResource(R.string.settings_section_privacy))
+            CarbonGroupSurface {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Info, contentDescription = null, tint = SignalCyan, modifier = Modifier.size(18.dp))
-                    Text(
-                        text = stringResource(R.string.setup_compatibility_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            stringResource(R.string.settings_reverse_geocode_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = TextPrimary
+                        )
+                        Text(
+                            stringResource(R.string.settings_reverse_geocode_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = settings.enableReverseGeocoding,
+                        onCheckedChange = { checked ->
+                            viewModel.updateSettings { it.copy(enableReverseGeocoding = checked) }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = TextOnAccent,
+                            checkedTrackColor = AccentBlue,
+                            uncheckedTrackColor = CarbonHigh,
+                            uncheckedBorderColor = HairlineBorder
+                        ),
+                        modifier = Modifier.testTag("settings_reverse_geocode_switch")
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(32.dp))
         }
     }
 }
 
 @Composable
-private fun SettingsCard(
-    title: String,
-    content: @Composable () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = SurfaceElevated,
-        border = BorderStroke(1.dp, HairlineBorder)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary
-            )
-            content()
-        }
-    }
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        color = TextSecondary,
+        modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
+    )
+}
+
+@Composable
+private fun GroupDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        thickness = 0.5.dp,
+        color = HairlineBorder
+    )
 }
 
 @Composable
@@ -440,13 +445,19 @@ private fun SliderSettingRow(
     steps: Int = 0,
     onChange: (Float) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-            Text(valueText, style = MonoTelemetryMedium, color = SignalCyan)
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
+            Text(valueText, style = TelemetryMedium, color = AccentBlue)
         }
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
@@ -454,9 +465,9 @@ private fun SliderSettingRow(
             valueRange = range,
             steps = steps,
             colors = SliderDefaults.colors(
-                thumbColor = SignalCyan,
-                activeTrackColor = SignalCyan,
-                inactiveTrackColor = SurfaceHigh
+                thumbColor = AccentBlue,
+                activeTrackColor = AccentBlue,
+                inactiveTrackColor = CarbonHigh
             )
         )
     }

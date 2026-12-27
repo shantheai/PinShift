@@ -5,10 +5,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,41 +30,41 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -72,28 +74,30 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.model.MapTileStyle
 import com.example.data.model.SessionStatus
 import com.example.data.model.SetupReadiness
 import com.example.data.model.SimulationMode
 import com.example.service.MockSessionController
 import com.example.ui.MainUiState
 import com.example.ui.MainViewModel
+import com.example.ui.components.GlassHudSurface
 import com.example.ui.components.MapControlDock
 import com.example.ui.components.OsmMapHandle
 import com.example.ui.components.OsmMapView
+import com.example.ui.components.PinShiftMotion
 import com.example.ui.components.VirtualJoystick
-import com.example.ui.theme.AlertCoral
-import com.example.ui.theme.AlertCoralContainer
-import com.example.ui.theme.CautionAmber
-import com.example.ui.theme.CautionAmberContainer
+import com.example.ui.theme.AccentBlue
+import com.example.ui.theme.CarbonCanvas
+import com.example.ui.theme.CarbonElevated
+import com.example.ui.theme.GlassBackdropSolid
 import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.HairlineBorderBright
-import com.example.ui.theme.MonoTelemetrySmall
-import com.example.ui.theme.RadarEmerald
-import com.example.ui.theme.RadarEmeraldContainer
-import com.example.ui.theme.SignalCyan
-import com.example.ui.theme.SurfaceDarkTranslucent
-import com.example.ui.theme.SurfaceElevated
+import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.PausedAmber
+import com.example.ui.theme.StopRed
+import com.example.ui.theme.StopRedContainer
+import com.example.ui.theme.TelemetrySmall
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.GeoMath
@@ -106,12 +110,14 @@ fun MapScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val resources = androidx.compose.ui.platform.LocalResources.current
+    val resources = LocalResources.current
     val focusManager = LocalFocusManager.current
     val mapHandle = remember { OsmMapHandle() }
+    var isPanning by remember { mutableStateOf(false) }
+    var layersMenuExpanded by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Full-bleed interactive OpenStreetMap Canvas (collects liveSession locally)
+        // Full-bleed MapLibre vector & hybrid map canvas
         OsmMapView(
             mapHandle = mapHandle,
             mapStyle = state.settings.mapStyle,
@@ -129,16 +135,18 @@ fun MapScreen(
             onWaypointJump = { stopNumber ->
                 onShowMessage(resources.getString(R.string.dock_waypoint_jump_hint, stopNumber))
             },
+            onPanStateChanged = { panning -> isPanning = panning },
             modifier = Modifier.fillMaxSize()
         )
 
-        // Centered precision crosshair reticle
-        LiveCenterReticle(
+        // Minimal 1.5dp precision target ring that scales subtly while panning
+        LiveCenterRing(
             selectedMode = state.selectedMode,
+            isPanning = isPanning,
             modifier = Modifier.align(Alignment.Center)
         )
 
-        // Top Floating HUD: Search Bar + Live Status / Setup Pill + Error Banner
+        // Top HUD: Single 52dp frosted glass capsule merging status dot + search + layers/clear
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -148,93 +156,155 @@ fun MapScreen(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Search Input Surface
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = SurfaceDarkTranslucent,
-                border = BorderStroke(1.dp, HairlineBorderBright),
-                shadowElevation = 6.dp
+            GlassHudSurface(
+                cornerRadius = 26.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
             ) {
-                OutlinedTextField(
-                    value = state.searchQuery,
-                    onValueChange = viewModel::onSearchQueryChanged,
-                    placeholder = {
-                        Text(
-                            text = stringResource(R.string.search_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusDotButton(
+                        setupReadiness = state.setupReadiness,
+                        onClick = { viewModel.setSetupSheetVisible(true) }
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (state.searchQuery.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.search_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = state.searchQuery,
+                            onValueChange = viewModel::onSearchQueryChanged,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary),
+                            cursorBrush = SolidColor(AccentBlue),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    focusManager.clearFocus()
+                                    viewModel.submitSearch()
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("map_search_input")
                         )
-                    },
-                    leadingIcon = {
-                        if (state.isSearching) {
+                    }
+
+                    if (state.isSearching) {
+                        Box(
+                            modifier = Modifier.size(48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(18.dp),
                                 strokeWidth = 2.dp,
-                                color = SignalCyan
+                                color = AccentBlue
                             )
-                        } else {
+                        }
+                    } else if (state.searchQuery.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clickable {
+                                    viewModel.clearSearch()
+                                    focusManager.clearFocus()
+                                }
+                                .testTag("clear_search_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = null,
-                                tint = SignalCyan,
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.cd_close_search),
+                                tint = TextSecondary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
-                    },
-                    trailingIcon = {
-                        if (state.searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = {
-                                    viewModel.clearSearch()
-                                    focusManager.clearFocus()
-                                },
-                                modifier = Modifier.testTag("clear_search_button")
+                    } else {
+                        Box {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clickable { layersMenuExpanded = true }
+                                    .testTag("map_style_toggle"),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = stringResource(R.string.cd_close_search),
-                                    tint = TextSecondary,
+                                    imageVector = Icons.Default.Layers,
+                                    contentDescription = stringResource(R.string.cd_toggle_map_style),
+                                    tint = TextPrimary,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
+                            DropdownMenu(
+                                expanded = layersMenuExpanded,
+                                onDismissRequest = { layersMenuExpanded = false },
+                                containerColor = CarbonElevated
+                            ) {
+                                MapTileStyle.entries.forEach { style ->
+                                    val selected = style == state.settings.mapStyle
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(
+                                                    text = style.label,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = if (selected) AccentBlue else TextPrimary
+                                                )
+                                                Text(
+                                                    text = style.attribution,
+                                                    style = TelemetrySmall,
+                                                    color = TextMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        },
+                                        trailingIcon = {
+                                            if (selected) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = AccentBlue,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            layersMenuExpanded = false
+                                            viewModel.updateSettings { it.copy(mapStyle = style) }
+                                        }
+                                    )
+                                }
+                            }
                         }
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(
-                        onSearch = {
-                            focusManager.clearFocus()
-                            viewModel.submitSearch()
-                        }
-                    ),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.Transparent,
-                        unfocusedBorderColor = Color.Transparent,
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        cursorColor = SignalCyan
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("map_search_input")
-                )
+                    }
+                }
             }
 
-            // Autocomplete Results Dropdown
+            // Autocomplete results dropdown
             AnimatedVisibility(
                 visible = state.searchResults.isNotEmpty() || state.searchError != null,
-                enter = fadeIn(),
-                exit = fadeOut()
+                enter = fadeIn(PinShiftMotion.soft()),
+                exit = fadeOut(PinShiftMotion.soft())
             ) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = SurfaceElevated,
-                    border = BorderStroke(1.dp, HairlineBorderBright),
-                    shadowElevation = 8.dp,
+                GlassHudSurface(
+                    cornerRadius = 18.dp,
+                    backdropColor = GlassBackdropSolid,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (state.searchResults.isEmpty() && state.searchError != null) {
@@ -265,7 +335,7 @@ fun MapScreen(
                                     Icon(
                                         imageVector = Icons.Default.Place,
                                         contentDescription = null,
-                                        tint = SignalCyan,
+                                        tint = AccentBlue,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
@@ -292,34 +362,7 @@ fun MapScreen(
                 }
             }
 
-            // Live Status / Setup Pill Row + subtle map attribution
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StatusTelemetryPill(
-                    setupReadiness = state.setupReadiness,
-                    onClick = { viewModel.setSetupSheetVisible(true) },
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = SurfaceDarkTranslucent
-                ) {
-                    Text(
-                        text = state.settings.mapStyle.attribution,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            // Error Recovery Banner
+            // Error recovery banner
             LiveErrorBanner(
                 onFixClick = {
                     viewModel.dismissSimulationError()
@@ -328,17 +371,16 @@ fun MapScreen(
             )
         }
 
-        // Right-side Map Controls Rail anchored below top HUD so it never collides with VirtualJoystick
-        MapControlsRail(
+        // Unified 48dp frosted vertical pill for Zoom +, Zoom −, and My Location
+        MapControlsPill(
             isLocatingUser = state.isLocatingUser,
-            onToggleStyle = viewModel::toggleMapStyle,
             onZoomIn = mapHandle::zoomIn,
             onZoomOut = mapHandle::zoomOut,
             onRecenter = { viewModel.recenterOrLocateCurrent(context) },
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(top = 132.dp, end = 12.dp)
+                .padding(top = 76.dp, end = 14.dp)
         )
 
         // Bottom Controls Anchor: Optional Virtual Joystick + Control Dock
@@ -405,17 +447,110 @@ fun MapScreen(
 }
 
 @Composable
-private fun LiveCenterReticle(
+private fun StatusDotButton(
+    setupReadiness: SetupReadiness,
+    onClick: () -> Unit
+) {
+    val live by MockSessionController.sessionState.collectAsStateWithLifecycle()
+    val dotColor by animateColorAsState(
+        targetValue = when {
+            live.status == SessionStatus.ACTIVE -> LiveEmerald
+            live.status == SessionStatus.PAUSED -> PausedAmber
+            !setupReadiness.isReadyToSpoof -> PausedAmber
+            else -> LiveEmerald
+        },
+        animationSpec = PinShiftMotion.soft(),
+        label = "status_dot_color"
+    )
+    val cdStatus = stringResource(R.string.cd_setup_status)
+
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = cdStatus }
+            .testTag("status_telemetry_pill"),
+        contentAlignment = Alignment.Center
+    ) {
+        if (live.status == SessionStatus.ACTIVE) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .background(LiveEmerald.copy(alpha = 0.22f), CircleShape)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .background(dotColor, CircleShape)
+        )
+    }
+}
+
+@Composable
+private fun LiveCenterRing(
     selectedMode: SimulationMode,
+    isPanning: Boolean,
     modifier: Modifier = Modifier
 ) {
     val live by MockSessionController.sessionState.collectAsStateWithLifecycle()
     val isLive = live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED
     if (!isLive || selectedMode == SimulationMode.STATIC) {
-        CenterTargetReticle(
+        PrecisionTargetRing(
             isActive = isLive,
             isRouteMode = selectedMode == SimulationMode.ROUTE,
+            isPanning = isPanning,
             modifier = modifier
+        )
+    }
+}
+
+@Composable
+private fun PrecisionTargetRing(
+    isActive: Boolean,
+    isRouteMode: Boolean,
+    isPanning: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val ringColor = when {
+        isActive -> LiveEmerald
+        isRouteMode -> PausedAmber
+        else -> AccentBlue
+    }
+    val ringScale by animateFloatAsState(
+        targetValue = if (isPanning) 1.28f else 1.0f,
+        animationSpec = PinShiftMotion.settle(),
+        label = "reticle_scale"
+    )
+    val cdReticle = stringResource(R.string.cd_center_reticle)
+
+    Canvas(
+        modifier = modifier
+            .size(44.dp)
+            .semantics { contentDescription = cdReticle }
+    ) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val radius = 11.dp.toPx() * ringScale
+        val strokePx = 1.5.dp.toPx()
+
+        // Subtle dark halo for legibility over bright satellite tiles
+        drawCircle(
+            color = CarbonCanvas.copy(alpha = 0.55f),
+            radius = radius,
+            center = Offset(cx, cy),
+            style = Stroke(width = strokePx + 2.dp.toPx())
+        )
+        drawCircle(
+            color = ringColor,
+            radius = radius,
+            center = Offset(cx, cy),
+            style = Stroke(width = strokePx)
+        )
+        drawCircle(
+            color = ringColor,
+            radius = 2.5.dp.toPx(),
+            center = Offset(cx, cy)
         )
     }
 }
@@ -425,23 +560,27 @@ private fun LiveErrorBanner(
     onFixClick: () -> Unit
 ) {
     val live by MockSessionController.sessionState.collectAsStateWithLifecycle()
-    AnimatedVisibility(visible = live.status == SessionStatus.ERROR && live.errorMessage != null) {
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = AlertCoralContainer,
-            border = BorderStroke(1.dp, AlertCoral.copy(alpha = 0.6f)),
+    AnimatedVisibility(
+        visible = live.status == SessionStatus.ERROR && live.errorMessage != null,
+        enter = fadeIn(PinShiftMotion.soft()),
+        exit = fadeOut(PinShiftMotion.soft())
+    ) {
+        GlassHudSurface(
+            cornerRadius = 16.dp,
+            backdropColor = StopRedContainer.copy(alpha = 0.92f),
+            accentBorderColor = StopRed,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Default.ErrorOutline,
                     contentDescription = null,
-                    tint = AlertCoral,
+                    tint = StopRed,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -452,7 +591,7 @@ private fun LiveErrorBanner(
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(onClick = onFixClick) {
-                    Text(stringResource(R.string.action_fix), color = SignalCyan)
+                    Text(stringResource(R.string.action_fix), color = TextPrimary)
                 }
             }
         }
@@ -460,9 +599,8 @@ private fun LiveErrorBanner(
 }
 
 @Composable
-private fun MapControlsRail(
+private fun MapControlsPill(
     isLocatingUser: Boolean,
-    onToggleStyle: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onRecenter: () -> Unit,
@@ -471,206 +609,74 @@ private fun MapControlsRail(
     val live by MockSessionController.sessionState.collectAsStateWithLifecycle()
     val isLive = live.status == SessionStatus.ACTIVE || live.status == SessionStatus.PAUSED
 
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    GlassHudSurface(
+        cornerRadius = 24.dp,
+        modifier = modifier.width(48.dp)
     ) {
-        MapRailButton(
-            icon = Icons.Default.Layers,
-            contentDescription = stringResource(R.string.cd_toggle_map_style),
-            onClick = onToggleStyle,
-            testTag = "map_style_toggle"
-        )
-        MapRailButton(
-            icon = Icons.Default.Add,
-            contentDescription = stringResource(R.string.cd_zoom_in),
-            onClick = onZoomIn,
-            testTag = "map_zoom_in"
-        )
-        MapRailButton(
-            icon = Icons.Default.Remove,
-            contentDescription = stringResource(R.string.cd_zoom_out),
-            onClick = onZoomOut,
-            testTag = "map_zoom_out"
-        )
-        MapRailButton(
-            icon = Icons.Default.MyLocation,
-            contentDescription = stringResource(R.string.cd_recenter_target),
-            onClick = onRecenter,
-            tint = if (isLive) RadarEmerald else SignalCyan,
-            isLoading = isLocatingUser,
-            testTag = "map_recenter_button"
-        )
-    }
-}
-
-@Composable
-private fun StatusTelemetryPill(
-    setupReadiness: SetupReadiness,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val live by MockSessionController.sessionState.collectAsStateWithLifecycle()
-    val isReady = setupReadiness.isReadyToSpoof
-
-    val (bg, border, iconTint, icon, text) = when {
-        live.status == SessionStatus.ACTIVE -> PillVisual(
-            RadarEmeraldContainer.copy(alpha = 0.92f),
-            RadarEmerald.copy(alpha = 0.65f),
-            RadarEmerald,
-            Icons.Default.CheckCircle,
-            stringResource(
-                R.string.status_active_detail,
-                stringResource(R.string.status_active),
-                live.mode.label,
-                GeoMath.formatDuration(live.elapsedSeconds)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            PillIconButton(
+                icon = Icons.Default.Add,
+                contentDescription = stringResource(R.string.cd_zoom_in),
+                onClick = onZoomIn,
+                testTag = "map_zoom_in"
             )
-        )
-        live.status == SessionStatus.PAUSED -> PillVisual(
-            CautionAmberContainer.copy(alpha = 0.92f),
-            CautionAmber.copy(alpha = 0.65f),
-            CautionAmber,
-            Icons.Default.Warning,
-            stringResource(
-                R.string.status_paused_detail,
-                stringResource(R.string.status_paused),
-                live.mode.label
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 8.dp),
+                thickness = 0.5.dp,
+                color = HairlineBorder
             )
-        )
-        !isReady -> PillVisual(
-            CautionAmberContainer.copy(alpha = 0.92f),
-            CautionAmber.copy(alpha = 0.65f),
-            CautionAmber,
-            Icons.Default.Warning,
-            stringResource(R.string.status_setup_needed)
-        )
-        else -> PillVisual(
-            SurfaceDarkTranslucent,
-            HairlineBorderBright,
-            RadarEmerald,
-            Icons.Default.CheckCircle,
-            stringResource(R.string.status_ready_mock_enabled)
-        )
-    }
-
-    val cdStatus = stringResource(R.string.cd_setup_status)
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = bg,
-        border = BorderStroke(1.dp, border),
-        modifier = modifier
-            .height(48.dp)
-            .semantics { contentDescription = cdStatus }
-            .testTag("status_telemetry_pill")
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(16.dp)
+            PillIconButton(
+                icon = Icons.Default.Remove,
+                contentDescription = stringResource(R.string.cd_zoom_out),
+                onClick = onZoomOut,
+                testTag = "map_zoom_out"
             )
-            Text(
-                text = text,
-                style = MonoTelemetrySmall,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 8.dp),
+                thickness = 0.5.dp,
+                color = HairlineBorder
+            )
+            PillIconButton(
+                icon = Icons.Default.MyLocation,
+                contentDescription = stringResource(R.string.cd_recenter_target),
+                onClick = onRecenter,
+                tint = if (isLive) LiveEmerald else AccentBlue,
+                isLoading = isLocatingUser,
+                testTag = "map_recenter_button"
             )
         }
     }
 }
 
-private data class PillVisual(
-    val bg: Color,
-    val border: Color,
-    val iconTint: Color,
-    val icon: ImageVector,
-    val text: String
-)
-
 @Composable
-private fun MapRailButton(
+private fun PillIconButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
-    tint: Color = TextPrimary,
+    tint: androidx.compose.ui.graphics.Color = TextPrimary,
     isLoading: Boolean = false,
     testTag: String
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = SurfaceDarkTranslucent,
-        border = BorderStroke(1.dp, HairlineBorderBright),
-        shadowElevation = 4.dp,
+    Box(
         modifier = Modifier
             .size(48.dp)
-            .testTag(testTag)
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                    color = tint
-                )
-            } else {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = contentDescription,
-                    tint = tint,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
+        if (isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = tint
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
         }
-    }
-}
-
-@Composable
-private fun CenterTargetReticle(
-    isActive: Boolean,
-    isRouteMode: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val color = when {
-        isActive -> RadarEmerald
-        isRouteMode -> CautionAmber
-        else -> SignalCyan
-    }
-    val cdReticle = stringResource(R.string.cd_center_reticle)
-
-    Canvas(
-        modifier = modifier
-            .size(48.dp)
-            .semantics { contentDescription = cdReticle }
-    ) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val outerR = 14.dp.toPx()
-        val lineLen = 6.dp.toPx()
-
-        drawCircle(
-            color = Color(0xFF0B0F14).copy(alpha = 0.6f),
-            radius = outerR + 3.dp.toPx(),
-            center = Offset(cx, cy),
-            style = Stroke(width = 4f)
-        )
-        drawCircle(
-            color = color,
-            radius = outerR,
-            center = Offset(cx, cy),
-            style = Stroke(width = 3f)
-        )
-        drawLine(color, Offset(cx - outerR - lineLen, cy), Offset(cx - outerR + 2f, cy), 3f)
-        drawLine(color, Offset(cx + outerR - 2f, cy), Offset(cx + outerR + lineLen, cy), 3f)
-        drawLine(color, Offset(cx, cy - outerR - lineLen), Offset(cx, cy - outerR + 2f), 3f)
-        drawLine(color, Offset(cx, cy + outerR - 2f), Offset(cx, cy + outerR + lineLen), 3f)
-        drawCircle(color = color, radius = 3.5.dp.toPx(), center = Offset(cx, cy))
     }
 }

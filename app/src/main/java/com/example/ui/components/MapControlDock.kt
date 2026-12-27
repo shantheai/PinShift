@@ -2,8 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,11 +14,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
@@ -43,8 +46,8 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,23 +81,24 @@ import com.example.data.model.SessionStatus
 import com.example.data.model.SimulationMode
 import com.example.service.MockSessionController
 import com.example.ui.MainUiState
-import com.example.ui.theme.AlertCoral
-import com.example.ui.theme.CautionAmber
+import com.example.ui.theme.AccentBlue
+import com.example.ui.theme.AccentBlueContainer
+import com.example.ui.theme.CarbonElevated
+import com.example.ui.theme.CarbonHigh
 import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.HairlineBorderBright
-import com.example.ui.theme.MonoTelemetryMedium
-import com.example.ui.theme.MonoTelemetrySmall
-import com.example.ui.theme.RadarEmerald
-import com.example.ui.theme.SignalCyan
-import com.example.ui.theme.SignalCyanContainer
-import com.example.ui.theme.SurfaceDarkTranslucent
-import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.SurfaceHigh
+import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.OnLiveEmerald
+import com.example.ui.theme.PausedAmber
+import com.example.ui.theme.StopRed
+import com.example.ui.theme.TelemetryMedium
+import com.example.ui.theme.TelemetrySmall
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextOnAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.GeoMath
 import com.example.util.SimulationLimits
+import kotlin.math.abs
 
 @Composable
 fun MapControlDock(
@@ -119,7 +124,7 @@ fun MapControlDock(
         liveSession.status == SessionStatus.PAUSED
     val isPaused = liveSession.status == SessionStatus.PAUSED
 
-    // Collapse to a compact 64dp live pill when spoofing transitions active, while preserving user choice across tabs
+    // Collapse to a 60dp glass bar when active so ≥80% of the map stays clear
     var isCollapsed by rememberSaveable { mutableStateOf(false) }
     var wasLive by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(isLive) {
@@ -131,26 +136,26 @@ fun MapControlDock(
         wasLive = isLive
     }
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = SurfaceDarkTranslucent,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isLive && !isPaused) RadarEmerald.copy(alpha = 0.45f) else HairlineBorderBright
-        ),
-        shadowElevation = 10.dp
+    GlassHudSurface(
+        cornerRadius = 26.dp,
+        accentBorderColor = if (isLive && !isPaused) LiveEmerald else if (isPaused) PausedAmber else null,
+        modifier = modifier.fillMaxWidth()
     ) {
         if (isLive && isCollapsed) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
+                    .height(60.dp)
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(if (isPaused) PausedAmber else LiveEmerald, RoundedCornerShape(50))
+                )
+                Column(modifier = Modifier.weight(1f).padding(start = 2.dp)) {
                     Text(
                         text = liveSession.label,
                         style = MaterialTheme.typography.titleSmall,
@@ -160,32 +165,32 @@ fun MapControlDock(
                     )
                     Text(
                         text = GeoMath.formatCoord(liveSession.currentLat, liveSession.currentLng, 5),
-                        style = MonoTelemetrySmall,
-                        color = if (isPaused) TextSecondary else RadarEmerald,
+                        style = TelemetrySmall,
+                        color = if (isPaused) PausedAmber else LiveEmerald,
                         maxLines = 1
                     )
                 }
 
                 IconButton(
                     onClick = onPauseResume,
-                    modifier = Modifier.testTag("pause_resume_button")
+                    modifier = Modifier.size(48.dp).testTag("pause_resume_button")
                 ) {
                     Icon(
                         imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
                         contentDescription = stringResource(if (isPaused) R.string.action_resume else R.string.action_pause),
-                        tint = if (isPaused) RadarEmerald else SignalCyan
+                        tint = if (isPaused) LiveEmerald else TextPrimary
                     )
                 }
 
                 Button(
                     onClick = onStopSimulation,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = AlertCoral,
+                        containerColor = StopRed,
                         contentColor = TextOnAccent
                     ),
                     modifier = Modifier
-                        .height(44.dp)
+                        .height(48.dp)
                         .testTag("stop_spoofing_button")
                 ) {
                     Icon(
@@ -202,7 +207,7 @@ fun MapControlDock(
 
                 IconButton(
                     onClick = { isCollapsed = false },
-                    modifier = Modifier.testTag("expand_dock_button")
+                    modifier = Modifier.size(48.dp).testTag("expand_dock_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.ExpandLess,
@@ -212,62 +217,32 @@ fun MapControlDock(
                 }
             }
         } else {
+            // Concentric geometry: outer 26dp - 10dp padding = 16dp inner trays
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
+                    .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Segmented Mode Selector (+ collapse button while live)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .background(SurfaceElevated, RoundedCornerShape(14.dp))
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        ModeSegmentTab(
-                            label = stringResource(R.string.mode_static),
-                            icon = Icons.Default.PushPin,
-                            selected = state.selectedMode == SimulationMode.STATIC,
-                            onClick = { onSelectMode(SimulationMode.STATIC) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("mode_tab_static")
-                        )
-                        ModeSegmentTab(
-                            label = stringResource(R.string.mode_joystick),
-                            icon = Icons.Default.Gamepad,
-                            selected = state.selectedMode == SimulationMode.JOYSTICK,
-                            onClick = { onSelectMode(SimulationMode.JOYSTICK) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("mode_tab_joystick")
-                        )
-                        ModeSegmentTab(
-                            label = stringResource(R.string.mode_route),
-                            icon = Icons.Default.AltRoute,
-                            selected = state.selectedMode == SimulationMode.ROUTE,
-                            onClick = { onSelectMode(SimulationMode.ROUTE) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("mode_tab_route")
-                        )
-                    }
+                    SpringSegmentedModeBar(
+                        selectedMode = state.selectedMode,
+                        onSelectMode = onSelectMode,
+                        modifier = Modifier.weight(1f)
+                    )
 
                     AnimatedVisibility(
                         visible = isLive,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
+                        enter = fadeIn(PinShiftMotion.soft()),
+                        exit = fadeOut(PinShiftMotion.soft())
                     ) {
                         IconButton(
                             onClick = { isCollapsed = true },
-                            modifier = Modifier.testTag("collapse_dock_button")
+                            modifier = Modifier.size(48.dp).testTag("collapse_dock_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.ExpandMore,
@@ -278,12 +253,10 @@ fun MapControlDock(
                     }
                 }
 
-                // Mode-Specific Content
                 AnimatedContent(
                     targetState = state.selectedMode,
                     transitionSpec = {
-                        fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
-                            fadeOut(spring(stiffness = Spring.StiffnessMediumLow))
+                        fadeIn(PinShiftMotion.soft()) togetherWith fadeOut(PinShiftMotion.soft())
                     },
                     label = "mode_dock_content"
                 ) { mode ->
@@ -329,7 +302,7 @@ fun MapControlDock(
                     }
                 }
 
-                // Primary Action Row
+                // Primary Action Row (concentric 16dp corner radius inside 26dp dock with 10dp padding)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -338,8 +311,8 @@ fun MapControlDock(
                     if (isLive) {
                         OutlinedButton(
                             onClick = onPauseResume,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, HairlineBorderBright),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, HairlineBorder),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -348,7 +321,7 @@ fun MapControlDock(
                             Icon(
                                 imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
                                 contentDescription = null,
-                                tint = if (isPaused) RadarEmerald else SignalCyan,
+                                tint = if (isPaused) LiveEmerald else TextPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -361,9 +334,9 @@ fun MapControlDock(
 
                         Button(
                             onClick = onStopSimulation,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = AlertCoral,
+                                containerColor = StopRed,
                                 contentColor = TextOnAccent
                             ),
                             modifier = Modifier
@@ -397,22 +370,22 @@ fun MapControlDock(
                         Button(
                             onClick = onStartSimulation,
                             enabled = !routeNeedsStops,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = RadarEmerald,
-                                contentColor = TextOnAccent,
-                                disabledContainerColor = SurfaceHigh,
+                                containerColor = LiveEmerald,
+                                contentColor = OnLiveEmerald,
+                                disabledContainerColor = CarbonHigh,
                                 disabledContentColor = TextSecondary
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
+                                .height(48.dp)
                                 .testTag("start_spoofing_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.PlayArrow,
                                 contentDescription = null,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
@@ -428,21 +401,77 @@ fun MapControlDock(
 }
 
 @Composable
+private fun SpringSegmentedModeBar(
+    selectedMode: SimulationMode,
+    onSelectMode: (SimulationMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val modes = listOf(
+        Triple(SimulationMode.STATIC, R.string.mode_static, Icons.Default.PushPin),
+        Triple(SimulationMode.JOYSTICK, R.string.mode_joystick, Icons.Default.Gamepad),
+        Triple(SimulationMode.ROUTE, R.string.mode_route, Icons.Default.AltRoute)
+    )
+    val selectedIndex = modes.indexOfFirst { it.first == selectedMode }.coerceAtLeast(0)
+
+    // 16dp outer bar - 4dp padding = 12dp inner pill
+    BoxWithConstraints(
+        modifier = modifier
+            .height(56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(CarbonElevated)
+            .padding(4.dp)
+    ) {
+        val segmentWidth = maxWidth / modes.size
+        val pillOffset by animateDpAsState(
+            targetValue = segmentWidth * selectedIndex,
+            animationSpec = PinShiftMotion.soft(),
+            label = "mode_pill_offset"
+        )
+
+        Box(
+            modifier = Modifier
+                .offset(x = pillOffset)
+                .width(segmentWidth)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(12.dp))
+                .background(AccentBlueContainer)
+        )
+
+        Row(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
+            modes.forEach { (mode, labelRes, icon) ->
+                val selected = mode == selectedMode
+                val fg = if (selected) AccentBlue else TextSecondary
+                val tag = when (mode) {
+                    SimulationMode.STATIC -> "mode_tab_static"
+                    SimulationMode.JOYSTICK -> "mode_tab_joystick"
+                    SimulationMode.ROUTE -> "mode_tab_route"
+                }
+                ModeSegmentTab(
+                    label = stringResource(labelRes),
+                    icon = icon,
+                    contentColor = fg,
+                    onClick = { onSelectMode(mode) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .testTag(tag)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ModeSegmentTab(
     label: String,
     icon: ImageVector,
-    selected: Boolean,
+    contentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bg = if (selected) SignalCyanContainer else Color.Transparent
-    val fg = if (selected) SignalCyan else TextSecondary
-
     Box(
         modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(11.dp))
-            .background(bg)
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -453,13 +482,13 @@ private fun ModeSegmentTab(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = fg,
-                modifier = Modifier.size(18.dp)
+                tint = contentColor,
+                modifier = Modifier.size(16.dp)
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                color = fg,
+                color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -479,7 +508,9 @@ private fun StaticDockContent(
     onShare: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -492,8 +523,8 @@ private fun StaticDockContent(
             )
             Text(
                 text = GeoMath.formatCoord(lat, lng, 5),
-                style = MonoTelemetryMedium,
-                color = SignalCyan
+                style = TelemetryMedium,
+                color = TextSecondary
             )
             val accFormatted = GeoMath.formatDecimal(accuracyMeters.toDouble(), 1)
             Text(
@@ -501,42 +532,42 @@ private fun StaticDockContent(
                     if (driftEnabled) R.string.dock_accuracy_drift else R.string.dock_accuracy_locked,
                     accFormatted
                 ),
-                style = MonoTelemetrySmall,
-                color = TextSecondary
+                style = TelemetrySmall,
+                color = TextMuted
             )
         }
 
         IconButton(
             onClick = onBookmark,
-            modifier = Modifier.testTag("bookmark_location_button")
+            modifier = Modifier.size(48.dp).testTag("bookmark_location_button")
         ) {
             Icon(
                 imageVector = Icons.Default.BookmarkAdd,
                 contentDescription = stringResource(R.string.cd_bookmark_location),
-                tint = SignalCyan,
-                modifier = Modifier.size(22.dp)
+                tint = AccentBlue,
+                modifier = Modifier.size(20.dp)
             )
         }
         IconButton(
             onClick = onCopy,
-            modifier = Modifier.testTag("copy_coords_button")
+            modifier = Modifier.size(48.dp).testTag("copy_coords_button")
         ) {
             Icon(
                 imageVector = Icons.Default.ContentCopy,
                 contentDescription = stringResource(R.string.action_copy_coords),
                 tint = TextSecondary,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
         }
         IconButton(
             onClick = onShare,
-            modifier = Modifier.testTag("share_coords_button")
+            modifier = Modifier.size(48.dp).testTag("share_coords_button")
         ) {
             Icon(
                 imageVector = Icons.Default.Share,
                 contentDescription = stringResource(R.string.cd_share_location),
                 tint = TextSecondary,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
         }
     }
@@ -550,7 +581,10 @@ private fun JoystickDockContent(
     isLive: Boolean,
     onSpeedChanged: (Float) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(
+        modifier = Modifier.padding(horizontal = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -562,8 +596,8 @@ private fun JoystickDockContent(
                 } else {
                     stringResource(R.string.dock_target_speed, speedKmh.toInt())
                 },
-                style = MonoTelemetryMedium,
-                color = SignalCyan
+                style = TelemetryMedium,
+                color = TextPrimary
             )
             Text(
                 text = stringResource(
@@ -571,7 +605,7 @@ private fun JoystickDockContent(
                     GeoMath.bearingToCompass(activeHeading),
                     activeHeading.toInt()
                 ),
-                style = MonoTelemetrySmall,
+                style = TelemetrySmall,
                 color = TextSecondary
             )
         }
@@ -589,16 +623,30 @@ private fun JoystickDockContent(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             presets.forEach { (label, valKmh) ->
-                FilterChip(
-                    selected = kotlin.math.abs(speedKmh - valKmh) < 1f,
+                val selected = abs(speedKmh - valKmh) < 1f
+                Surface(
                     onClick = { onSpeedChanged(valKmh) },
-                    label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = SignalCyanContainer,
-                        selectedLabelColor = SignalCyan
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) AccentBlueContainer else CarbonElevated,
+                    border = BorderStroke(
+                        width = 0.5.dp,
+                        color = if (selected) AccentBlue.copy(alpha = 0.5f) else HairlineBorder
                     ),
-                    modifier = Modifier.testTag("speed_preset_${valKmh.toInt()}")
-                )
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("speed_preset_${valKmh.toInt()}")
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = TelemetrySmall,
+                            color = if (selected) AccentBlue else TextSecondary
+                        )
+                    }
+                }
             }
         }
 
@@ -610,9 +658,9 @@ private fun JoystickDockContent(
             onValueChange = onSpeedChanged,
             valueRange = SimulationLimits.MIN_SPEED_KMH..SimulationLimits.MAX_SPEED_KMH,
             colors = SliderDefaults.colors(
-                thumbColor = SignalCyan,
-                activeTrackColor = SignalCyan,
-                inactiveTrackColor = SurfaceHigh
+                thumbColor = AccentBlue,
+                activeTrackColor = AccentBlue,
+                inactiveTrackColor = CarbonHigh
             ),
             modifier = Modifier.fillMaxWidth()
         )
@@ -639,7 +687,14 @@ private fun RouteDockContent(
     onClear: () -> Unit,
     onSave: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    var profileMenuExpanded by remember { mutableStateOf(false) }
+    var loopMenuExpanded by remember { mutableStateOf(false) }
+    var showSpeedSlider by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier.padding(horizontal = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -657,86 +712,80 @@ private fun RouteDockContent(
                             GeoMath.formatEta(distanceMeters, speedKmh)
                         )
                     },
-                    style = MonoTelemetryMedium,
-                    color = if (waypointCount >= 2) SignalCyan else TextSecondary,
+                    style = TelemetryMedium,
+                    color = if (waypointCount >= 2) TextPrimary else TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.dock_route_speed, speedKmh.toInt()),
-                        style = MonoTelemetrySmall,
-                        color = TextSecondary
-                    )
-                    if (isRoutingPath) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
-                            strokeWidth = 1.8.dp,
-                            color = SignalCyan
-                        )
-                        Text(
-                            text = stringResource(R.string.dock_route_snapping),
-                            style = MonoTelemetrySmall,
-                            color = SignalCyan,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    } else if (routeIsFallback && waypointCount >= 2 && !isLiveRoute) {
-                        Text(
-                            text = stringResource(R.string.dock_route_fallback),
-                            style = MonoTelemetrySmall,
-                            color = CautionAmber,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    } else if (waypointCount >= 2 && routeProfile != RouteProfile.STRAIGHT && !isLiveRoute) {
-                        Text(
-                            text = stringResource(R.string.dock_route_roads_ready, routeProfile.label),
-                            style = MonoTelemetrySmall,
-                            color = RadarEmerald,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                if (isRoutingPath || (waypointCount >= 2 && !isLiveRoute)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (isRoutingPath) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(12.dp),
+                                strokeWidth = 1.5.dp,
+                                color = AccentBlue
+                            )
+                            Text(
+                                text = stringResource(R.string.dock_route_snapping),
+                                style = TelemetrySmall,
+                                color = AccentBlue,
+                                maxLines = 1
+                            )
+                        } else if (routeIsFallback) {
+                            Text(
+                                text = stringResource(R.string.dock_route_fallback),
+                                style = TelemetrySmall,
+                                color = PausedAmber,
+                                maxLines = 1
+                            )
+                        } else if (routeProfile != RouteProfile.STRAIGHT) {
+                            Text(
+                                text = stringResource(R.string.dock_route_roads_ready, routeProfile.label),
+                                style = TelemetrySmall,
+                                color = TextSecondary,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
             Row {
                 IconButton(
                     onClick = onUndo,
-                    enabled = waypointCount > 0,
-                    modifier = Modifier.testTag("route_undo_button")
+                    enabled = waypointCount > 0 && !isLiveRoute,
+                    modifier = Modifier.size(48.dp).testTag("route_undo_button")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Undo,
                         contentDescription = stringResource(R.string.action_undo),
-                        tint = if (waypointCount > 0) TextPrimary else TextSecondary.copy(alpha = 0.4f),
+                        tint = if (waypointCount > 0 && !isLiveRoute) TextPrimary else TextMuted.copy(alpha = 0.4f),
                         modifier = Modifier.size(20.dp)
                     )
                 }
                 IconButton(
                     onClick = onClear,
-                    enabled = waypointCount > 0,
-                    modifier = Modifier.testTag("route_clear_button")
+                    enabled = waypointCount > 0 && !isLiveRoute,
+                    modifier = Modifier.size(48.dp).testTag("route_clear_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.DeleteSweep,
                         contentDescription = stringResource(R.string.action_clear),
-                        tint = if (waypointCount > 0) AlertCoral else TextSecondary.copy(alpha = 0.4f),
+                        tint = if (waypointCount > 0 && !isLiveRoute) StopRed else TextMuted.copy(alpha = 0.4f),
                         modifier = Modifier.size(20.dp)
                     )
                 }
                 IconButton(
                     onClick = onSave,
                     enabled = waypointCount >= 2,
-                    modifier = Modifier.testTag("route_save_button")
+                    modifier = Modifier.size(48.dp).testTag("route_save_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Save,
                         contentDescription = stringResource(R.string.action_save_route),
-                        tint = if (waypointCount >= 2) RadarEmerald else TextSecondary.copy(alpha = 0.4f),
+                        tint = if (waypointCount >= 2) AccentBlue else TextMuted.copy(alpha = 0.4f),
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -744,74 +793,168 @@ private fun RouteDockContent(
         }
 
         if (isLiveRoute && totalMeters > 0.0) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 LinearProgressIndicator(
                     progress = { progress.coerceIn(0f, 1f) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp)),
-                    color = RadarEmerald,
-                    trackColor = SurfaceHigh
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = LiveEmerald,
+                    trackColor = CarbonHigh
                 )
                 Text(
                     text = "${GeoMath.formatDistance(coveredMeters)} / ${GeoMath.formatDistance(totalMeters)}",
-                    style = MonoTelemetrySmall,
-                    color = RadarEmerald
+                    style = TelemetrySmall,
+                    color = LiveEmerald
                 )
             }
         } else {
+            // Single inline row: [Drive ▾] [Loop ▾] [18 km/h]
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                RouteProfile.entries.forEach { profile ->
-                    FilterChip(
-                        selected = routeProfile == profile,
-                        onClick = { onRouteProfileChanged(profile) },
-                        label = { Text(profile.label, style = MaterialTheme.typography.labelMedium) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = RadarEmerald.copy(alpha = 0.18f),
-                            selectedLabelColor = RadarEmerald
-                        ),
-                        modifier = Modifier.testTag("route_profile_${profile.name.lowercase()}")
+                Box(modifier = Modifier.weight(1f)) {
+                    InlineOptionPill(
+                        label = routeProfile.label,
+                        showChevron = true,
+                        onClick = { profileMenuExpanded = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("route_profile_dropdown")
                     )
+                    DropdownMenu(
+                        expanded = profileMenuExpanded,
+                        onDismissRequest = { profileMenuExpanded = false },
+                        containerColor = CarbonElevated
+                    ) {
+                        RouteProfile.entries.forEach { profile ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = profile.label,
+                                        color = if (profile == routeProfile) AccentBlue else TextPrimary
+                                    )
+                                },
+                                onClick = {
+                                    profileMenuExpanded = false
+                                    onRouteProfileChanged(profile)
+                                },
+                                modifier = Modifier.testTag("route_profile_${profile.name.lowercase()}")
+                            )
+                        }
+                    }
                 }
+
+                Box(modifier = Modifier.weight(1f)) {
+                    InlineOptionPill(
+                        label = loopMode.label,
+                        showChevron = true,
+                        onClick = { loopMenuExpanded = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("route_loop_dropdown")
+                    )
+                    DropdownMenu(
+                        expanded = loopMenuExpanded,
+                        onDismissRequest = { loopMenuExpanded = false },
+                        containerColor = CarbonElevated
+                    ) {
+                        LoopMode.entries.forEach { mode ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = mode.label,
+                                        color = if (mode == loopMode) AccentBlue else TextPrimary
+                                    )
+                                },
+                                onClick = {
+                                    loopMenuExpanded = false
+                                    onLoopModeChanged(mode)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                InlineOptionPill(
+                    label = stringResource(R.string.dock_route_speed, speedKmh.toInt()),
+                    showChevron = false,
+                    highlighted = showSpeedSlider,
+                    onClick = { showSpeedSlider = !showSpeedSlider },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("route_speed_toggle")
+                )
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+
+            AnimatedVisibility(
+                visible = showSpeedSlider,
+                enter = fadeIn(PinShiftMotion.soft()) + expandVertically(PinShiftMotion.soft()),
+                exit = fadeOut(PinShiftMotion.soft()) + shrinkVertically(PinShiftMotion.soft())
             ) {
-                LoopMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = loopMode == mode,
-                        onClick = { onLoopModeChanged(mode) },
-                        label = { Text(mode.label, style = MaterialTheme.typography.labelMedium) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = SignalCyanContainer,
-                            selectedLabelColor = SignalCyan
-                        )
-                    )
-                }
+                Slider(
+                    value = speedKmh.coerceIn(
+                        SimulationLimits.MIN_SPEED_KMH,
+                        SimulationLimits.MAX_SPEED_KMH
+                    ),
+                    onValueChange = onSpeedChanged,
+                    valueRange = SimulationLimits.MIN_SPEED_KMH..SimulationLimits.MAX_SPEED_KMH,
+                    colors = SliderDefaults.colors(
+                        thumbColor = AccentBlue,
+                        activeTrackColor = AccentBlue,
+                        inactiveTrackColor = CarbonHigh
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
-            Slider(
-                value = speedKmh.coerceIn(
-                    SimulationLimits.MIN_SPEED_KMH,
-                    SimulationLimits.MAX_SPEED_KMH
-                ),
-                onValueChange = onSpeedChanged,
-                valueRange = SimulationLimits.MIN_SPEED_KMH..SimulationLimits.MAX_SPEED_KMH,
-                colors = SliderDefaults.colors(
-                    thumbColor = SignalCyan,
-                    activeTrackColor = SignalCyan,
-                    inactiveTrackColor = SurfaceHigh
-                ),
-                modifier = Modifier.fillMaxWidth()
+        }
+    }
+}
+
+@Composable
+private fun InlineOptionPill(
+    label: String,
+    showChevron: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (highlighted) AccentBlueContainer else CarbonElevated,
+        border = BorderStroke(
+            width = 0.5.dp,
+            color = if (highlighted) AccentBlue.copy(alpha = 0.5f) else HairlineBorder
+        ),
+        modifier = modifier.height(48.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = label,
+                style = TelemetrySmall,
+                color = if (highlighted) AccentBlue else TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+            if (showChevron) {
+                Spacer(modifier = Modifier.width(2.dp))
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }

@@ -11,45 +11,43 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
-private val ColorShiftHigh = androidx.compose.ui.graphics.Color(0xFF2B3848)
-
 private val PinShiftDarkColorScheme = darkColorScheme(
-    primary = SignalCyan,
+    primary = AccentBlue,
     onPrimary = TextOnAccent,
-    primaryContainer = SignalCyanContainer,
-    onPrimaryContainer = SignalCyan,
-    secondary = RadarEmerald,
-    onSecondary = TextOnAccent,
-    secondaryContainer = RadarEmeraldContainer,
-    onSecondaryContainer = RadarEmerald,
-    tertiary = CautionAmber,
-    onTertiary = TextOnAccent,
-    tertiaryContainer = CautionAmberContainer,
-    onTertiaryContainer = CautionAmber,
-    background = VoidBlack,
+    primaryContainer = AccentBlueContainer,
+    onPrimaryContainer = AccentBlue,
+    secondary = LiveEmerald,
+    onSecondary = OnLiveEmerald,
+    secondaryContainer = LiveEmeraldContainer,
+    onSecondaryContainer = LiveEmerald,
+    tertiary = PausedAmber,
+    onTertiary = CarbonCanvas,
+    tertiaryContainer = PausedAmberContainer,
+    onTertiaryContainer = PausedAmber,
+    background = CarbonCanvas,
     onBackground = TextPrimary,
-    surface = SurfaceDark,
+    surface = CarbonSurface,
     onSurface = TextPrimary,
-    surfaceVariant = SurfaceElevated,
+    surfaceVariant = CarbonElevated,
     onSurfaceVariant = TextSecondary,
-    surfaceContainerLowest = VoidBlack,
-    surfaceContainerLow = SurfaceDark,
-    surfaceContainer = SurfaceElevated,
-    surfaceContainerHigh = SurfaceHigh,
-    surfaceContainerHighest = ColorShiftHigh,
+    surfaceContainerLowest = CarbonCanvas,
+    surfaceContainerLow = CarbonSurface,
+    surfaceContainer = CarbonElevated,
+    surfaceContainerHigh = CarbonHigh,
+    surfaceContainerHighest = CarbonHigh,
     outline = HairlineBorder,
-    outlineVariant = HairlineBorderBright,
-    error = AlertCoral,
+    outlineVariant = SpecularRim,
+    error = StopRed,
     onError = TextOnAccent,
-    errorContainer = AlertCoralContainer,
-    onErrorContainer = AlertCoral
+    errorContainer = StopRedContainer,
+    onErrorContainer = StopRed
 )
 
 val PinShiftShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(26.dp)
 )
 
 @Composable

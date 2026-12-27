@@ -2,29 +2,34 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Core Obsidian Tactical Palette
-val VoidBlack = Color(0xFF0B0F14)
-val SurfaceDark = Color(0xFF131A22)
-val SurfaceDarkTranslucent = Color(0xEB131A22)
-val SurfaceElevated = Color(0xFF1A232E)
-val SurfaceHigh = Color(0xFF222D3B)
-val HairlineBorder = Color(0xFF263240)
-val HairlineBorderBright = Color(0xFF334356)
+// Zero-blue-tint Carbon Neutrals
+val CarbonCanvas = Color(0xFF09090B)
+val CarbonSurface = Color(0xFF111114)
+val CarbonElevated = Color(0xFF18181B)
+val CarbonHigh = Color(0xFF242429)
 
-// Signal Accents
-val SignalCyan = Color(0xFF00E5FF)
-val SignalCyanContainer = Color(0xFF06333D)
+// Selective Frosted Glass (Map HUD only)
+val GlassBackdrop = Color(0xC7111114)
+val GlassBackdropSolid = Color(0xEB111114)
+val HairlineBorder = Color(0x14FFFFFF)
+val SpecularRim = Color(0x24FFFFFF)
 
-val RadarEmerald = Color(0xFF00E676)
-val RadarEmeraldContainer = Color(0xFF083521)
+// Single Hero Accent + Strict Semantic States
+val AccentBlue = Color(0xFF3B82F6)
+val AccentBlueContainer = Color(0xFF172554)
 
-val CautionAmber = Color(0xFFFFB300)
-val CautionAmberContainer = Color(0xFF3B2B05)
+val LiveEmerald = Color(0xFF10B981)
+val LiveEmeraldContainer = Color(0xFF064E3B)
+val OnLiveEmerald = Color(0xFF042F1F)
 
-val AlertCoral = Color(0xFFFF5252)
-val AlertCoralContainer = Color(0xFF3D1416)
+val PausedAmber = Color(0xFFF59E0B)
+val PausedAmberContainer = Color(0xFF451A03)
+
+val StopRed = Color(0xFFEF4444)
+val StopRedContainer = Color(0xFF450A0A)
 
 // Text Hierarchy
-val TextPrimary = Color(0xFFEEF4FA)
-val TextSecondary = Color(0xFF8FA0B2)
-val TextOnAccent = Color(0xFF041016)
+val TextPrimary = Color(0xFFFAFAFA)
+val TextSecondary = Color(0xFFA1A1AA)
+val TextMuted = Color(0xFF71717A)
+val TextOnAccent = Color(0xFFFFFFFF)

@@ -44,6 +44,7 @@ import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -83,11 +84,13 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.model.LocationCategory
 import com.example.data.model.SessionStatus
 import com.example.service.MockSessionController
 import com.example.service.SetupChecker
 import com.example.ui.MainViewModel
 import com.example.ui.UiEvent
+import com.example.ui.components.PinShiftMotion
 import com.example.ui.components.SaveLocationDialog
 import com.example.ui.components.SaveRouteDialog
 import com.example.ui.components.SetupChecklistSheet
@@ -95,20 +98,21 @@ import com.example.ui.screens.MapScreen
 import com.example.ui.screens.RoutesScreen
 import com.example.ui.screens.SavedVaultScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.theme.AlertCoral
-import com.example.ui.theme.CautionAmber
-import com.example.ui.theme.CautionAmberContainer
-import com.example.ui.theme.MonoTelemetrySmall
+import com.example.ui.theme.AccentBlue
+import com.example.ui.theme.AccentBlueContainer
+import com.example.ui.theme.CarbonCanvas
+import com.example.ui.theme.CarbonSurface
+import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.LiveEmeraldContainer
+import com.example.ui.theme.PausedAmber
+import com.example.ui.theme.PausedAmberContainer
 import com.example.ui.theme.PinShiftTheme
-import com.example.ui.theme.RadarEmerald
-import com.example.ui.theme.RadarEmeraldContainer
-import com.example.ui.theme.SignalCyan
-import com.example.ui.theme.SignalCyanContainer
-import com.example.ui.theme.SurfaceDark
+import com.example.ui.theme.StopRed
+import com.example.ui.theme.TelemetrySmall
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextOnAccent
 import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VoidBlack
 import com.example.util.GeoMath
 import kotlinx.coroutines.launch
 
@@ -171,7 +175,6 @@ private fun PinShiftRoot(
         viewModel.refreshSetupStatus()
     }
 
-    // Re-check Developer Options mock location status every time user returns to app
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -183,7 +186,6 @@ private fun PinShiftRoot(
     }
 
     val undoLabel = stringResource(R.string.action_undo)
-    // Handle one-shot ViewModel UI events
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
             when (event) {
@@ -244,12 +246,12 @@ private fun PinShiftRoot(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(VoidBlack)
+            .background(CarbonCanvas)
     ) {
         val useNavRail = maxWidth >= 600.dp
 
         Scaffold(
-            containerColor = VoidBlack,
+            containerColor = CarbonCanvas,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
@@ -260,8 +262,10 @@ private fun PinShiftRoot(
                             onTapBanner = { navigateTo(ROUTE_MAP) },
                             onStopClick = { viewModel.stopSimulation(context) }
                         )
+                        HorizontalDivider(thickness = 0.5.dp, color = HairlineBorder)
                         NavigationBar(
-                            containerColor = SurfaceDark,
+                            containerColor = CarbonSurface,
+                            tonalElevation = 0.dp,
                             windowInsets = WindowInsets.navigationBars
                         ) {
                             TopDestinations.forEach { dest ->
@@ -282,13 +286,18 @@ private fun PinShiftRoot(
                                             )
                                         }
                                     },
-                                    label = { Text(stringResource(dest.labelRes)) },
+                                    label = {
+                                        Text(
+                                            text = stringResource(dest.labelRes),
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = SignalCyan,
-                                        selectedTextColor = SignalCyan,
-                                        indicatorColor = SignalCyanContainer,
-                                        unselectedIconColor = TextSecondary,
-                                        unselectedTextColor = TextSecondary
+                                        selectedIconColor = AccentBlue,
+                                        selectedTextColor = AccentBlue,
+                                        indicatorColor = AccentBlueContainer,
+                                        unselectedIconColor = TextMuted,
+                                        unselectedTextColor = TextMuted
                                     ),
                                     modifier = Modifier.testTag(dest.testTag)
                                 )
@@ -305,7 +314,7 @@ private fun PinShiftRoot(
             ) {
                 if (useNavRail) {
                     NavigationRail(
-                        containerColor = SurfaceDark,
+                        containerColor = CarbonSurface,
                         modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
                     ) {
                         TopDestinations.forEach { dest ->
@@ -326,13 +335,18 @@ private fun PinShiftRoot(
                                         )
                                     }
                                 },
-                                label = { Text(stringResource(dest.labelRes)) },
+                                label = {
+                                    Text(
+                                        text = stringResource(dest.labelRes),
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = SignalCyan,
-                                    selectedTextColor = SignalCyan,
-                                    indicatorColor = SignalCyanContainer,
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary
+                                    selectedIconColor = AccentBlue,
+                                    selectedTextColor = AccentBlue,
+                                    indicatorColor = AccentBlueContainer,
+                                    unselectedIconColor = TextMuted,
+                                    unselectedTextColor = TextMuted
                                 ),
                                 modifier = Modifier.testTag(dest.testTag)
                             )
@@ -393,7 +407,6 @@ private fun PinShiftRoot(
         }
     }
 
-    // Modal Setup Checklist Sheet
     if (state.showSetupSheet) {
         SetupChecklistSheet(
             readiness = state.setupReadiness,
@@ -416,13 +429,12 @@ private fun PinShiftRoot(
         )
     }
 
-    // Save or Edit Favorite Location Dialog
     if (state.showSaveLocationDialog) {
         val editing = state.editingLocation
         SaveLocationDialog(
             dialogTitle = stringResource(if (editing != null) R.string.edit_location_title else R.string.save_location_title),
             initialName = editing?.name ?: state.selectedLabel,
-            initialCategory = editing?.category ?: com.example.data.model.LocationCategory.FAVORITE,
+            initialCategory = editing?.category ?: LocationCategory.FAVORITE,
             initialAltitude = editing?.altitude ?: state.settings.altitudeMeters,
             latitude = editing?.latitude ?: state.selectedLat,
             longitude = editing?.longitude ?: state.selectedLng,
@@ -431,7 +443,6 @@ private fun PinShiftRoot(
         )
     }
 
-    // Save Custom Route Dialog
     if (state.showSaveRouteDialog) {
         SaveRouteDialog(
             waypointCount = state.draftWaypoints.size,
@@ -458,7 +469,7 @@ private fun MapNavBadgeIcon(
                     .align(Alignment.TopEnd)
                     .size(8.dp)
                     .background(
-                        color = if (live.status == SessionStatus.PAUSED) CautionAmber else RadarEmerald,
+                        color = if (live.status == SessionStatus.PAUSED) PausedAmber else LiveEmerald,
                         shape = CircleShape
                     )
             )
@@ -479,15 +490,15 @@ private fun LiveNavStatusStrip(
 
     AnimatedVisibility(
         visible = visibleOnTab && isLive,
-        enter = fadeIn() + expandVertically(),
-        exit = fadeOut() + shrinkVertically(),
+        enter = fadeIn(PinShiftMotion.soft()) + expandVertically(PinShiftMotion.soft()),
+        exit = fadeOut(PinShiftMotion.soft()) + shrinkVertically(PinShiftMotion.soft()),
         modifier = modifier
     ) {
         Surface(
-            color = if (isPaused) CautionAmberContainer else RadarEmeraldContainer,
+            color = if (isPaused) PausedAmberContainer else LiveEmeraldContainer,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .height(48.dp)
                 .clickable(onClick = onTapBanner)
                 .testTag("cross_tab_live_strip")
         ) {
@@ -502,7 +513,7 @@ private fun LiveNavStatusStrip(
                     modifier = Modifier
                         .size(8.dp)
                         .background(
-                            color = if (isPaused) CautionAmber else RadarEmerald,
+                            color = if (isPaused) PausedAmber else LiveEmerald,
                             shape = CircleShape
                         )
                 )
@@ -512,7 +523,7 @@ private fun LiveNavStatusStrip(
                         live.mode.label,
                         GeoMath.formatCoord(live.currentLat, live.currentLng, 4)
                     ),
-                    style = MonoTelemetrySmall,
+                    style = TelemetrySmall,
                     color = TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -522,11 +533,11 @@ private fun LiveNavStatusStrip(
                     onClick = onStopClick,
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = AlertCoral,
+                        containerColor = StopRed,
                         contentColor = TextOnAccent
                     ),
                     modifier = Modifier
-                        .height(32.dp)
+                        .height(34.dp)
                         .testTag("cross_tab_stop_button")
                 ) {
                     Icon(

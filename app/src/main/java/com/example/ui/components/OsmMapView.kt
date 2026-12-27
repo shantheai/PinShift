@@ -27,9 +27,9 @@ import com.example.data.model.SessionStatus
 import com.example.data.model.SimulationMode
 import com.example.service.MockSessionController
 import com.example.ui.MapCameraRequest
-import com.example.ui.theme.RadarEmerald
-import com.example.ui.theme.SignalCyan
-import com.example.ui.theme.VoidBlack
+import com.example.ui.theme.AccentBlue
+import com.example.ui.theme.CarbonCanvas
+import com.example.ui.theme.LiveEmerald
 import com.example.util.GeoMath
 import com.example.util.PinShiftIdentity
 import okhttp3.Interceptor
@@ -288,6 +288,7 @@ fun OsmMapView(
     onCenterChanged: (Double, Double, Boolean) -> Unit,
     onMapTapped: (Double, Double) -> Unit,
     onWaypointJump: (Int) -> Unit = {},
+    onPanStateChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -298,6 +299,7 @@ fun OsmMapView(
     val latestOnCenterChanged by rememberUpdatedState(onCenterChanged)
     val latestOnMapTapped by rememberUpdatedState(onMapTapped)
     val latestOnCameraRequestHandled by rememberUpdatedState(onCameraRequestHandled)
+    val latestOnPanStateChanged by rememberUpdatedState(onPanStateChanged)
 
     val mapView = remember {
         ensureMapLibreInitialized(context)
@@ -309,6 +311,7 @@ fun OsmMapView(
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     var activeStyle by remember { mutableStateOf<Style?>(null) }
     var loadedStyleKey by remember { mutableStateOf<MapTileStyle?>(null) }
+    val registeredStopImageIds = remember { mutableSetOf<String>() }
 
     val beaconBitmap = remember { createBeaconBitmap() }
     val myLocationBitmap = remember { createMyLocationBitmap() }
@@ -356,6 +359,7 @@ fun OsmMapView(
         var userPanActive = false
         var moveListener: MapLibreMap.OnCameraMoveListener? = null
         var moveStartedListener: MapLibreMap.OnCameraMoveStartedListener? = null
+        var cameraIdleListener: MapLibreMap.OnCameraIdleListener? = null
         var clickListener: MapLibreMap.OnMapClickListener? = null
         var longClickListener: MapLibreMap.OnMapLongClickListener? = null
 
@@ -372,7 +376,7 @@ fun OsmMapView(
                 isTiltGesturesEnabled = true
                 isDoubleTapGesturesEnabled = true
                 isCompassEnabled = false
-                // Attribution is rendered cleanly inside MapScreen's top pill row
+                // Attribution is accessible cleanly inside MapScreen's layer sheet
                 isLogoEnabled = false
                 isAttributionEnabled = false
             }
@@ -383,6 +387,15 @@ fun OsmMapView(
 
             moveStartedListener = MapLibreMap.OnCameraMoveStartedListener { reason ->
                 userPanActive = (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE)
+                if (userPanActive) {
+                    latestOnPanStateChanged(true)
+                }
+            }
+            cameraIdleListener = MapLibreMap.OnCameraIdleListener {
+                if (userPanActive) {
+                    userPanActive = false
+                }
+                latestOnPanStateChanged(false)
             }
             moveListener = MapLibreMap.OnCameraMoveListener {
                 val target = mlMap.cameraPosition.target ?: return@OnCameraMoveListener
@@ -418,6 +431,7 @@ fun OsmMapView(
             }
 
             mlMap.addOnCameraMoveStartedListener(moveStartedListener)
+            mlMap.addOnCameraIdleListener(cameraIdleListener)
             mlMap.addOnCameraMoveListener(moveListener)
             mlMap.addOnMapClickListener(clickListener)
             mlMap.addOnMapLongClickListener(longClickListener)
@@ -427,6 +441,7 @@ fun OsmMapView(
             val mlMap = mapRef
             if (mlMap != null) {
                 moveStartedListener?.let(mlMap::removeOnCameraMoveStartedListener)
+                cameraIdleListener?.let(mlMap::removeOnCameraIdleListener)
                 moveListener?.let(mlMap::removeOnCameraMoveListener)
                 clickListener?.let(mlMap::removeOnMapClickListener)
                 longClickListener?.let(mlMap::removeOnMapLongClickListener)
@@ -435,6 +450,7 @@ fun OsmMapView(
             activeStyle = null
             loadedStyleKey = null
             mapRef = null
+            registeredStopImageIds.clear()
             mapView.onDestroy()
         }
     }
@@ -459,6 +475,7 @@ fun OsmMapView(
         val mlMap = mapRef ?: return@LaunchedEffect
         if (loadedStyleKey == mapStyle && activeStyle != null) return@LaunchedEffect
         activeStyle = null
+        registeredStopImageIds.clear()
         mlMap.setStyle(styleBuilderFor(mapStyle)) { style ->
             installOverlayLayers(style, beaconBitmap, myLocationBitmap)
             activeStyle = style
@@ -491,14 +508,19 @@ fun OsmMapView(
         }
     }
 
-    // Update numbered stop badges
+    // Update numbered stop badges and prune unused GL bitmaps
     LaunchedEffect(activeStyle, displayedStopMarkers) {
         val style = activeStyle ?: return@LaunchedEffect
         val source = style.getSourceAs<GeoJsonSource>(STOPS_SOURCE_ID) ?: return@LaunchedEffect
         if (displayedStopMarkers.isEmpty()) {
             source.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+            if (registeredStopImageIds.isNotEmpty()) {
+                registeredStopImageIds.forEach { staleId -> style.removeImage(staleId) }
+                registeredStopImageIds.clear()
+            }
             return@LaunchedEffect
         }
+        val neededIds = HashSet<String>(displayedStopMarkers.size)
         val features = displayedStopMarkers.mapIndexed { idx, pt ->
             val isStart = idx == 0
             val isEnd = idx == displayedStopMarkers.lastIndex
@@ -508,8 +530,10 @@ fun OsmMapView(
                 else -> "mid"
             }
             val iconId = "pinshift-stop-$role-${idx + 1}"
-            if (style.getImage(iconId) == null) {
+            neededIds.add(iconId)
+            if (iconId !in registeredStopImageIds || style.getImage(iconId) == null) {
                 style.addImage(iconId, createWaypointBadgeBitmap(idx + 1, isStart, isEnd))
+                registeredStopImageIds.add(iconId)
             }
             Feature.fromGeometry(Point.fromLngLat(pt.longitude, pt.latitude)).apply {
                 addStringProperty(PROP_STOP_ICON, iconId)
@@ -517,6 +541,14 @@ fun OsmMapView(
             }
         }
         source.setGeoJson(FeatureCollection.fromFeatures(features))
+        val iterator = registeredStopImageIds.iterator()
+        while (iterator.hasNext()) {
+            val existingId = iterator.next()
+            if (existingId !in neededIds) {
+                style.removeImage(existingId)
+                iterator.remove()
+            }
+        }
     }
 
     // Update real device GPS blue dot (hidden while spoofing)
@@ -574,7 +606,7 @@ private fun installOverlayLayers(
 
     style.addLayer(
         LineLayer(ROUTE_CASING_LAYER_ID, ROUTE_SOURCE_ID).withProperties(
-            lineColor(android.graphics.Color.argb(185, 11, 15, 20)),
+            lineColor(android.graphics.Color.argb(190, 9, 9, 11)),
             lineWidth(7.5f),
             lineCap(Property.LINE_CAP_ROUND),
             lineJoin(Property.LINE_JOIN_ROUND)
@@ -582,7 +614,7 @@ private fun installOverlayLayers(
     )
     style.addLayer(
         LineLayer(ROUTE_LINE_LAYER_ID, ROUTE_SOURCE_ID).withProperties(
-            lineColor(SignalCyan.toArgb()),
+            lineColor(AccentBlue.toArgb()),
             lineWidth(4.5f),
             lineCap(Property.LINE_CAP_ROUND),
             lineJoin(Property.LINE_JOIN_ROUND)
@@ -590,13 +622,13 @@ private fun installOverlayLayers(
     )
     style.addLayer(
         FillLayer(ACCURACY_FILL_LAYER_ID, ACCURACY_SOURCE_ID).withProperties(
-            fillColor(RadarEmerald.toArgb()),
+            fillColor(LiveEmerald.toArgb()),
             fillOpacity(0.16f)
         )
     )
     style.addLayer(
         LineLayer(ACCURACY_OUTLINE_LAYER_ID, ACCURACY_SOURCE_ID).withProperties(
-            lineColor(RadarEmerald.toArgb()),
+            lineColor(LiveEmerald.toArgb()),
             lineWidth(1.6f)
         )
     )
@@ -682,20 +714,20 @@ private fun createBeaconBitmap(): Bitmap {
     val cy = sizePx / 2f
 
     val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.argb(95, 0, 230, 118)
+        color = android.graphics.Color.argb(80, 16, 185, 129)
         style = Paint.Style.FILL
     }
     canvas.drawCircle(cx, cy, 28f, glowPaint)
 
     val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = RadarEmerald.toArgb()
+        color = LiveEmerald.toArgb()
         style = Paint.Style.STROKE
         strokeWidth = 4f
     }
     canvas.drawCircle(cx, cy, 19f, ringPaint)
 
     val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = RadarEmerald.toArgb()
+        color = LiveEmerald.toArgb()
         style = Paint.Style.FILL
     }
     canvas.drawCircle(cx, cy, 10f, corePaint)
@@ -721,13 +753,13 @@ private fun createWaypointBadgeBitmap(
     val cy = sizePx / 2f
 
     val bgColor = when {
-        isStart -> RadarEmerald.toArgb()
-        isEnd -> android.graphics.Color.rgb(255, 179, 0)
-        else -> SignalCyan.toArgb()
+        isStart -> LiveEmerald.toArgb()
+        isEnd -> android.graphics.Color.rgb(245, 158, 11)
+        else -> AccentBlue.toArgb()
     }
 
     val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = VoidBlack.toArgb()
+        color = CarbonCanvas.toArgb()
         style = Paint.Style.FILL
     }
     canvas.drawCircle(cx, cy, 24f, borderPaint)
@@ -739,7 +771,7 @@ private fun createWaypointBadgeBitmap(
     canvas.drawCircle(cx, cy, 20f, fillPaint)
 
     val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = VoidBlack.toArgb()
+        color = if (isStart || isEnd) CarbonCanvas.toArgb() else android.graphics.Color.WHITE
         textSize = 24f
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER

@@ -3,20 +3,24 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -24,9 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
@@ -47,8 +49,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,7 +65,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -78,18 +78,21 @@ import com.example.data.model.LocationCategory
 import com.example.data.model.SavedLocation
 import com.example.ui.MainUiState
 import com.example.ui.MainViewModel
-import com.example.ui.theme.AlertCoral
+import com.example.ui.components.CarbonGroupSurface
+import com.example.ui.components.PinShiftMotion
+import com.example.ui.theme.AccentBlue
+import com.example.ui.theme.AccentBlueContainer
+import com.example.ui.theme.CarbonCanvas
+import com.example.ui.theme.CarbonElevated
+import com.example.ui.theme.CarbonSurface
 import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.MonoTelemetrySmall
-import com.example.ui.theme.RadarEmerald
-import com.example.ui.theme.SignalCyan
-import com.example.ui.theme.SignalCyanContainer
-import com.example.ui.theme.SurfaceDark
-import com.example.ui.theme.SurfaceElevated
+import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.StopRed
+import com.example.ui.theme.TelemetrySmall
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextOnAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VoidBlack
 import com.example.util.GeoMath
 import java.text.DateFormat
 import java.util.Date
@@ -102,7 +105,7 @@ fun SavedVaultScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Favorites, 1 = History
+    var selectedTab by remember { mutableIntStateOf(0) }
     var selectedCategory by remember { mutableStateOf<LocationCategory?>(null) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
 
@@ -114,17 +117,17 @@ fun SavedVaultScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(VoidBlack)
+            .background(CarbonCanvas)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 680.dp)
+                .widthIn(max = 640.dp)
                 .align(Alignment.TopCenter)
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = 16.dp)
         ) {
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -138,78 +141,83 @@ fun SavedVaultScreen(
                 if (selectedTab == 1 && state.historyEntries.isNotEmpty()) {
                     TextButton(
                         onClick = { showClearHistoryConfirm = true },
-                        modifier = Modifier.testTag("clear_history_button")
+                        modifier = Modifier.height(48.dp).testTag("clear_history_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.DeleteSweep,
                             contentDescription = null,
-                            tint = AlertCoral,
+                            tint = StopRed,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.action_clear), color = AlertCoral)
+                        Text(stringResource(R.string.action_clear), color = StopRed)
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Favorites / History Segmented Toggle
-            Row(
+            // Segmented control: 16dp outer - 4dp padding = 12dp active pill
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SurfaceDark, RoundedCornerShape(14.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(CarbonSurface)
+                    .padding(4.dp)
             ) {
-                VaultSegmentTab(
-                    label = stringResource(R.string.vault_tab_favorites, state.savedLocations.size),
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("vault_tab_favorites")
+                val segW = maxWidth / 2
+                val offset by animateDpAsState(
+                    targetValue = segW * selectedTab,
+                    animationSpec = PinShiftMotion.soft(),
+                    label = "saved_tab_offset"
                 )
-                VaultSegmentTab(
-                    label = stringResource(R.string.vault_tab_history, state.historyEntries.size),
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
+                Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .testTag("vault_tab_history")
+                        .offset(x = offset)
+                        .width(segW)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(AccentBlueContainer)
                 )
+                Row(modifier = Modifier.fillMaxSize()) {
+                    VaultSegmentTab(
+                        label = stringResource(R.string.vault_tab_favorites, state.savedLocations.size),
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        modifier = Modifier.weight(1f).fillMaxHeight().testTag("vault_tab_favorites")
+                    )
+                    VaultSegmentTab(
+                        label = stringResource(R.string.vault_tab_history, state.historyEntries.size),
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        modifier = Modifier.weight(1f).fillMaxHeight().testTag("vault_tab_history")
+                    )
+                }
             }
 
             if (selectedTab == 0) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterChip(
+                    CategoryFilterPill(
+                        label = stringResource(R.string.filter_all),
                         selected = selectedCategory == null,
-                        onClick = { selectedCategory = null },
-                        label = { Text(stringResource(R.string.filter_all)) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = SignalCyanContainer,
-                            selectedLabelColor = SignalCyan
-                        )
+                        onClick = { selectedCategory = null }
                     )
                     LocationCategory.entries.forEach { cat ->
-                        FilterChip(
+                        CategoryFilterPill(
+                            label = cat.label,
                             selected = selectedCategory == cat,
-                            onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
-                            label = { Text(cat.label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SignalCyanContainer,
-                                selectedLabelColor = SignalCyan
-                            )
+                            onClick = { selectedCategory = if (selectedCategory == cat) null else cat }
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 if (filteredFavorites.isEmpty()) {
                     EmptyVaultState(
@@ -218,44 +226,52 @@ fun SavedVaultScreen(
                         description = stringResource(R.string.empty_favorites_desc)
                     )
                 } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp)
-                    ) {
-                        items(filteredFavorites, key = { it.id }) { item ->
-                            FavoriteCard(
-                                item = item,
-                                onLoad = {
-                                    viewModel.loadLocationOntoMap(
-                                        context,
-                                        item.latitude,
-                                        item.longitude,
-                                        item.name,
-                                        altitudeMeters = item.altitude,
-                                        autoStart = false
+                    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                        item(key = "favorites_group") {
+                            CarbonGroupSurface {
+                                filteredFavorites.forEachIndexed { index, item ->
+                                    FavoriteRow(
+                                        item = item,
+                                        onLoad = {
+                                            viewModel.loadLocationOntoMap(
+                                                context,
+                                                item.latitude,
+                                                item.longitude,
+                                                item.name,
+                                                altitudeMeters = item.altitude,
+                                                autoStart = false
+                                            )
+                                        },
+                                        onStartNow = {
+                                            viewModel.loadLocationOntoMap(
+                                                context,
+                                                item.latitude,
+                                                item.longitude,
+                                                item.name,
+                                                altitudeMeters = item.altitude,
+                                                autoStart = true
+                                            )
+                                        },
+                                        onEdit = { viewModel.startEditingLocation(item) },
+                                        onCopy = {
+                                            copyToClipboard(context, GeoMath.formatCoord(item.latitude, item.longitude, 6), onShowMessage)
+                                        },
+                                        onDelete = { viewModel.deleteSavedLocation(item) }
                                     )
-                                },
-                                onStartNow = {
-                                    viewModel.loadLocationOntoMap(
-                                        context,
-                                        item.latitude,
-                                        item.longitude,
-                                        item.name,
-                                        altitudeMeters = item.altitude,
-                                        autoStart = true
-                                    )
-                                },
-                                onEdit = { viewModel.startEditingLocation(item) },
-                                onCopy = {
-                                    copyToClipboard(context, GeoMath.formatCoord(item.latitude, item.longitude, 6), onShowMessage)
-                                },
-                                onDelete = { viewModel.deleteSavedLocation(item) }
-                            )
+                                    if (index < filteredFavorites.lastIndex) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = 52.dp),
+                                            thickness = 0.5.dp,
+                                            color = HairlineBorder
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             } else {
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 if (state.historyEntries.isEmpty()) {
                     EmptyVaultState(
                         icon = Icons.Default.History,
@@ -263,25 +279,33 @@ fun SavedVaultScreen(
                         description = stringResource(R.string.empty_history_desc)
                     )
                 } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp)
-                    ) {
-                        items(state.historyEntries, key = { it.id }) { entry ->
-                            HistoryCard(
-                                entry = entry,
-                                onLoad = {
-                                    viewModel.loadLocationOntoMap(
-                                        context,
-                                        entry.latitude,
-                                        entry.longitude,
-                                        entry.label,
-                                        autoStart = false
+                    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                        item(key = "history_group") {
+                            CarbonGroupSurface {
+                                state.historyEntries.forEachIndexed { index, entry ->
+                                    HistoryRow(
+                                        entry = entry,
+                                        onLoad = {
+                                            viewModel.loadLocationOntoMap(
+                                                context,
+                                                entry.latitude,
+                                                entry.longitude,
+                                                entry.label,
+                                                autoStart = false
+                                            )
+                                        },
+                                        onPromote = { viewModel.promoteHistoryToFavorite(entry) },
+                                        onDelete = { viewModel.deleteHistoryEntry(entry.id) }
                                     )
-                                },
-                                onPromote = { viewModel.promoteHistoryToFavorite(entry) },
-                                onDelete = { viewModel.deleteHistoryEntry(entry.id) }
-                            )
+                                    if (index < state.historyEntries.lastIndex) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = 52.dp),
+                                            thickness = 0.5.dp,
+                                            color = HairlineBorder
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -292,7 +316,7 @@ fun SavedVaultScreen(
     if (showClearHistoryConfirm) {
         AlertDialog(
             onDismissRequest = { showClearHistoryConfirm = false },
-            containerColor = SurfaceElevated,
+            containerColor = CarbonElevated,
             title = {
                 Text(
                     text = stringResource(R.string.clear_history_dialog_title),
@@ -314,17 +338,20 @@ fun SavedVaultScreen(
                         viewModel.clearAllHistory()
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = AlertCoral,
+                        containerColor = StopRed,
                         contentColor = TextOnAccent
                     ),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.testTag("confirm_clear_history_button")
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.height(48.dp).testTag("confirm_clear_history_button")
                 ) {
                     Text(stringResource(R.string.action_clear))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearHistoryConfirm = false }) {
+                TextButton(
+                    onClick = { showClearHistoryConfirm = false },
+                    modifier = Modifier.height(48.dp)
+                ) {
                     Text(stringResource(R.string.action_cancel), color = TextSecondary)
                 }
             }
@@ -341,16 +368,14 @@ private fun VaultSegmentTab(
 ) {
     Box(
         modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) SignalCyanContainer else Color.Transparent)
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) SignalCyan else TextSecondary,
+            color = if (selected) AccentBlue else TextSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -358,7 +383,36 @@ private fun VaultSegmentTab(
 }
 
 @Composable
-private fun FavoriteCard(
+private fun CategoryFilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) AccentBlueContainer else CarbonSurface,
+        border = BorderStroke(
+            width = 0.5.dp,
+            color = if (selected) AccentBlue.copy(alpha = 0.5f) else HairlineBorder
+        ),
+        modifier = Modifier.height(48.dp)
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) AccentBlue else TextSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun FavoriteRow(
     item: SavedLocation,
     onLoad: () -> Unit,
     onStartNow: () -> Unit,
@@ -374,114 +428,93 @@ private fun FavoriteCard(
         else -> Icons.Default.Place
     }
 
-    Surface(
-        onClick = onLoad,
-        shape = RoundedCornerShape(18.dp),
-        color = SurfaceElevated,
-        border = BorderStroke(1.dp, HairlineBorder),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("favorite_item_card")
+            .clickable(onClick = onLoad)
+            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
+            .testTag("favorite_item_card"),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .background(SignalCyanContainer, CircleShape),
-                contentAlignment = Alignment.Center
+        Icon(
+            imageVector = catIcon,
+            contentDescription = item.category.label,
+            tint = TextSecondary,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = item.name,
+                style = MaterialTheme.typography.bodyLarge,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${GeoMath.formatCoord(item.latitude, item.longitude, 4)} • ${stringResource(R.string.favorite_subtitle, item.category.label, item.altitude.toInt())}",
+                style = TelemetrySmall,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(onClick = onStartNow, modifier = Modifier.size(48.dp)) {
+            Icon(
+                imageVector = Icons.Default.PlayArrow,
+                contentDescription = stringResource(R.string.action_spoof_now),
+                tint = LiveEmerald,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Box {
+            IconButton(
+                onClick = { menuExpanded = true },
+                modifier = Modifier.size(48.dp).testTag("favorite_more_button")
             ) {
                 Icon(
-                    imageVector = catIcon,
-                    contentDescription = item.category.label,
-                    tint = SignalCyan,
-                    modifier = Modifier.size(20.dp)
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = stringResource(R.string.action_more_options),
+                    tint = TextSecondary
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                containerColor = CarbonElevated
+            ) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_edit), color = TextPrimary) },
+                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = AccentBlue) },
+                    onClick = {
+                        menuExpanded = false
+                        onEdit()
+                    },
+                    modifier = Modifier.testTag("edit_favorite_button")
                 )
-                Text(
-                    text = stringResource(R.string.favorite_subtitle, item.category.label, item.altitude.toInt()),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_copy_coords), color = TextPrimary) },
+                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, tint = TextSecondary) },
+                    onClick = {
+                        menuExpanded = false
+                        onCopy()
+                    }
                 )
-                Text(
-                    text = GeoMath.formatCoord(item.latitude, item.longitude, 4),
-                    style = MonoTelemetrySmall,
-                    color = SignalCyan,
-                    maxLines = 1
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_delete), color = StopRed) },
+                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = StopRed) },
+                    onClick = {
+                        menuExpanded = false
+                        onDelete()
+                    }
                 )
-            }
-            IconButton(onClick = onStartNow) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = stringResource(R.string.action_spoof_now),
-                    tint = RadarEmerald,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-            Box {
-                IconButton(
-                    onClick = { menuExpanded = true },
-                    modifier = Modifier.testTag("favorite_more_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = stringResource(R.string.action_more_options),
-                        tint = TextSecondary
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    containerColor = SurfaceElevated
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_edit), color = TextPrimary) },
-                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = SignalCyan) },
-                        onClick = {
-                            menuExpanded = false
-                            onEdit()
-                        },
-                        modifier = Modifier.testTag("edit_favorite_button")
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_copy_coords), color = TextPrimary) },
-                        leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, tint = TextSecondary) },
-                        onClick = {
-                            menuExpanded = false
-                            onCopy()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_delete), color = AlertCoral) },
-                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = AlertCoral) },
-                        onClick = {
-                            menuExpanded = false
-                            onDelete()
-                        }
-                    )
-                }
             }
         }
     }
 }
 
 @Composable
-private fun HistoryCard(
+private fun HistoryRow(
     entry: HistoryEntry,
     onLoad: () -> Unit,
     onPromote: () -> Unit,
@@ -491,71 +524,52 @@ private fun HistoryCard(
         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(entry.startedAt))
     }
 
-    Surface(
-        onClick = onLoad,
-        shape = RoundedCornerShape(18.dp),
-        color = SurfaceElevated,
-        border = BorderStroke(1.dp, HairlineBorder),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("history_item_card")
+            .clickable(onClick = onLoad)
+            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
+            .testTag("history_item_card"),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(SurfaceDark, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.History,
-                    contentDescription = null,
-                    tint = TextSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = entry.label,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${entry.modeUsed.label} • ${GeoMath.formatCoord(entry.latitude, entry.longitude, 4)}",
-                    style = MonoTelemetrySmall,
-                    color = SignalCyan,
-                    maxLines = 1
-                )
-                Text(
-                    text = dateLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-            }
-            IconButton(onClick = onPromote) {
-                Icon(
-                    imageVector = Icons.Default.BookmarkAdd,
-                    contentDescription = stringResource(R.string.action_save_to_favorites),
-                    tint = SignalCyan,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = stringResource(R.string.action_delete),
-                    tint = AlertCoral,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
+        Icon(
+            imageVector = Icons.Default.History,
+            contentDescription = null,
+            tint = TextSecondary,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = entry.label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${entry.modeUsed.label} • ${GeoMath.formatCoord(entry.latitude, entry.longitude, 4)} • $dateLabel",
+                style = TelemetrySmall,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(onClick = onPromote, modifier = Modifier.size(48.dp)) {
+            Icon(
+                imageVector = Icons.Default.BookmarkAdd,
+                contentDescription = stringResource(R.string.action_save_to_favorites),
+                tint = AccentBlue,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+            Icon(
+                imageVector = Icons.Default.Delete,
+                contentDescription = stringResource(R.string.action_delete),
+                tint = TextMuted,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
@@ -569,23 +583,16 @@ private fun EmptyVaultState(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 64.dp, horizontal = 24.dp),
+            .padding(vertical = 72.dp, horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .background(SurfaceElevated, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = SignalCyan.copy(alpha = 0.8f),
-                modifier = Modifier.size(30.dp)
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = TextMuted,
+            modifier = Modifier.size(32.dp)
+        )
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
